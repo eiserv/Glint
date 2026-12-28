@@ -34,7 +34,7 @@ if ($Package) {
 
     $dist = New-Item -ItemType Directory -Force (Join-Path $PSScriptRoot 'dist')
     Copy-Item "$out\glint-setup.exe" "$dist\glint-setup.exe" -Force
-    Compress-Archive -Force -DestinationPath "$dist\glint-portable.zip" -Path "$out\glint.exe", "$out\glint-settings.exe", LICENSE
+    Compress-Archive -Force -DestinationPath "$dist\glint-portable.zip" -Path "$out\glint.exe", "$out\glint-settings.exe", LICENSE, THIRD-PARTY-LICENSES.md
     Get-ChildItem $dist -File | Where-Object Name -ne 'SHA256SUMS.txt' | ForEach-Object {
         "$((Get-FileHash $_.FullName).Hash.ToLower())  $($_.Name)"
     } | Set-Content "$dist\SHA256SUMS.txt"
