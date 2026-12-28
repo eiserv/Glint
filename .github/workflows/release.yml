@@ -1,0 +1,51 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Update release pull request
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      created: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
+        id: release
+
+  publish:
+    name: Build and upload
+    needs: prepare
+    if: needs.prepare.outputs.created == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+          persist-credentials: false
+      - name: Check, test and package
+        shell: pwsh
+        run: ./build.ps1 -Package
+      - name: Install, update and uninstall
+        shell: pwsh
+        run: ./scripts/test-install.ps1
+      - name: Upload
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          gh release upload $env:TAG (Get-ChildItem dist -File).FullName --repo $env:GITHUB_REPOSITORY
+          if ($LASTEXITCODE) { throw 'Upload failed' }

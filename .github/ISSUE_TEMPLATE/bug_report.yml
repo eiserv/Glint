@@ -1,0 +1,25 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+      description: A short screen recording helps a lot with visual problems.
+    validations:
+      required: true
+  - type: input
+    id: application
+    attributes:
+      label: Application
+      description: Where does it happen? Write "everywhere" if it does not depend on one.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: Glint 0.1.0, Windows 11 24H2, two displays with 100% and 150%, 144 Hz
+    validations:
+      required: true
