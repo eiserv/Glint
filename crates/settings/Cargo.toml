@@ -13,7 +13,7 @@ build = "build.rs"
 glint-core.workspace = true
 glint-platform.workspace = true
 glint-render.workspace = true
-windows-numerics = "0.3"
+windows-numerics = "0.101"
 
 [dependencies.windows]
 workspace = true
