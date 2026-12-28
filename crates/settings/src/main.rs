@@ -109,6 +109,7 @@ fn run() -> Result<()> {
             expanded: None,
             name: None,
             apps: dialogs::running_apps(),
+            setup: pages::setup_path(),
         };
         APP.set(Some(app));
         style_frame(window, &theme);

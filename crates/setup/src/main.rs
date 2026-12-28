@@ -3,7 +3,10 @@
 //! in the installation folder and removes everything again.
 //!
 //!     glint-setup [--silent] [--autostart] [--no-launch]
+//!     glint-setup --update [--interactive]
 //!     glint-setup --uninstall [--silent] [--remove-data]
+
+mod update;
 
 use glint_platform::store::Store;
 use glint_platform::{autostart, cursors, ipc, registry, wide};
@@ -22,6 +25,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 const ENGINE: &str = "glint.exe";
 const SETTINGS: &str = "glint-settings.exe";
 const SETUP: &str = "glint-setup.exe";
+const LICENSES: &str = "licenses.txt";
 const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Glint";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const WEBSITE: &str = env!("CARGO_PKG_REPOSITORY");
@@ -34,11 +38,19 @@ static PAYLOAD: [(&str, &[u8]); 2] = [
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |flag: &str| args.iter().any(|a| a == flag);
-    let silent = has("--silent");
+    let updating = has("--update");
+    let silent = has("--silent") || updating && !has("--interactive");
     let result = if has("--uninstall") {
         uninstall(silent, has("--remove-data"), has("--detached"))
+    } else if updating {
+        update::run(!silent)
     } else {
-        install(silent, has("--autostart"), !has("--no-launch"))
+        let result = install(silent, has("--autostart"), !has("--no-launch"));
+        if result.is_err() && silent {
+            // Nobody sees the error of an automatic update, so at least the old version continues.
+            update::restart_engine();
+        }
+        result
     };
     if let Err(error) = result {
         if !silent {
@@ -91,6 +103,10 @@ fn install(silent: bool, autostart: bool, launch: bool) -> std::result::Result<(
         size += bytes.len();
         replace(&folder.join(name), &bytes)?;
     }
+    let licenses =
+        concat!(include_str!("../../../LICENSE"), "\n\n", include_str!("../../../THIRD-PARTY-LICENSES.md"));
+    replace(&folder.join(LICENSES), licenses.as_bytes())?;
+    // Copied last: its version decides whether an update is still needed.
     let own = std::env::current_exe().map_err(|e| e.to_string())?;
     if own != folder.join(SETUP) {
         let bytes = std::fs::read(own).map_err(|e| e.to_string())?;
@@ -211,7 +227,7 @@ fn uninstall(silent: bool, mut remove_data: bool, detached: bool) -> std::result
     }
     // Only files that belong to Glint are removed, and the folder only when nothing else is left.
     let mut failed = None;
-    for name in [ENGINE, SETTINGS, SETUP] {
+    for name in [ENGINE, SETTINGS, SETUP, LICENSES, update::DOWNLOAD] {
         let path = folder.join(name);
         if path.exists() {
             if let Err(e) = retry(|| std::fs::remove_file(&path)) {

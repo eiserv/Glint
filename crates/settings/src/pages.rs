@@ -59,6 +59,12 @@ pub struct App {
     pub expanded: Option<CursorRole>,
     pub name: Option<String>,
     pub apps: Vec<String>,
+    /// The installed setup program, which also updates Glint.
+    pub setup: Option<PathBuf>,
+}
+
+pub fn setup_path() -> Option<PathBuf> {
+    std::env::current_exe().ok().map(|p| p.with_file_name("glint-setup.exe")).filter(|p| p.is_file())
 }
 
 fn engine_path() -> Option<PathBuf> {
@@ -762,6 +768,16 @@ impl App {
 
         ui.section("Privacy");
         c |= ui.toggle("Hide effects in recordings", "Keeps the effects out of screenshots, recordings and screen sharing. The pointer itself is not affected.", &mut g.hide_from_capture);
+
+        // The portable version is updated by hand.
+        if let Some(setup) = &self.setup {
+            ui.section("Updates");
+            c |= ui.toggle("Install updates automatically", "Asks GitHub once a day for a new version. Glint restarts in the background for an update, but never while effects are paused or this window is open. Nothing else is sent.", &mut g.auto_update);
+            let row = ui.row("New version", "");
+            if ui.buttons("update", row, &["Check now"]).is_some() {
+                let _ = std::process::Command::new(setup).args(["--update", "--interactive"]).spawn();
+            }
+        }
 
         ui.section("Reset");
         let row = ui.row("All settings", "Restores the defaults and removes your profiles and application rules. Imported cursor packs are kept.");

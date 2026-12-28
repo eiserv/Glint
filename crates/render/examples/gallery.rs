@@ -19,7 +19,7 @@ fn main() -> windows::core::Result<()> {
     let styles = BlurStyle::ALL.len() as u32;
     let mut sheet = glint_core::raster::Image::new(WIDTH * 2, HEIGHT * styles);
     for (row, style) in BlurStyle::ALL.into_iter().enumerate() {
-        for (column, (shade, design)) in [(0xF5u32, "glint"), (0x20, "glint-light")].into_iter().enumerate() {
+        for (column, (shade, design)) in [(0xF5u32, "aurora"), (0x20, "aurora")].into_iter().enumerate() {
             let cursor = designs::find(design).unwrap().render(CursorRole::Arrow, 32, accent, 0);
             let sprite = Sprite::new(&gpu, &cursor)?;
             let motion = Motion { style, prediction: 0.0, ..Default::default() };

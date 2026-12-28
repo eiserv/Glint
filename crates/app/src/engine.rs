@@ -11,6 +11,7 @@ use glint_platform::store::Store;
 use glint_platform::{ipc, theme};
 use std::cell::RefCell;
 use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
 use windows::core::{w, Result};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Power::*;
@@ -30,6 +31,11 @@ pub const DISPLAY_DPI: u32 = WM_APP + 102;
 pub const RESET_CURSORS: u32 = WM_APP + 103;
 
 const NIN_KEYSELECT: u32 = NIN_SELECT | NINF_KEY;
+/// Time between two searches for an update.
+const UPDATE_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+/// Leaves the sign-in to more important programs and gives the network time to connect.
+const UPDATE_DELAY: Duration = Duration::from_secs(5 * 60);
+
 const HOTKEY_ID: i32 = 1;
 const RECHECK_TIMER: usize = 1;
 const RELOAD_TIMER: usize = 2;
@@ -56,6 +62,8 @@ struct Engine {
     hotkey: Option<Hotkey>,
     tray: Tray,
     taskbar_created: u32,
+    started: Instant,
+    last_update_check: SystemTime,
 }
 
 thread_local! {
@@ -102,6 +110,7 @@ pub fn run(background: bool) -> Result<()> {
             cursors: 0,
         };
         let shared = Shared::new(state)?;
+        let last_update_check = store.last_update_check();
         let engine = Engine {
             window,
             store,
@@ -116,6 +125,8 @@ pub fn run(background: bool) -> Result<()> {
             hotkey: None,
             tray: Tray::new(window),
             taskbar_created: RegisterWindowMessageW(w!("TaskbarCreated")),
+            started: Instant::now(),
+            last_update_check,
         };
         ENGINE.set(Some(engine));
         with(|e| {
@@ -199,6 +210,9 @@ impl Engine {
             cursors: self.generation,
             general,
         });
+        if !self.paused_by_user && !automatic {
+            self.search_update();
+        }
         unsafe {
             // Leaving full screen does not always change the foreground window.
             if self.foreground.should_pause(&self.config.general) {
@@ -206,6 +220,24 @@ impl Engine {
             } else {
                 let _ = KillTimer(Some(self.window), RECHECK_TIMER);
             }
+        }
+    }
+
+    /// Starts the updater once a day. This runs along with changes of the foreground window, so it
+    /// needs no timer that would wake up an idle computer.
+    fn search_update(&mut self) {
+        let now = SystemTime::now();
+        // A clock that was set back must not block updates, so a date in the future counts as due.
+        let due = now.duration_since(self.last_update_check).map_or(true, |age| age > UPDATE_INTERVAL);
+        if !self.config.general.auto_update || !due || self.started.elapsed() < UPDATE_DELAY {
+            return;
+        }
+        self.last_update_check = now;
+        self.store.set_last_update_check(now);
+        // The portable version has no installer next to it and stays as it is.
+        let setup = std::env::current_exe().ok().map(|exe| exe.with_file_name("glint-setup.exe"));
+        if let Some(setup) = setup.filter(|s| s.is_file()) {
+            let _ = std::process::Command::new(setup).arg("--update").spawn();
         }
     }
 

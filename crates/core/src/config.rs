@@ -363,6 +363,8 @@ pub struct General {
     pub hotkey: Option<Hotkey>,
     pub respect_reduced_motion: bool,
     pub hide_from_capture: bool,
+    /// Install new releases from GitHub in the background.
+    pub auto_update: bool,
 }
 
 impl Default for General {
@@ -376,6 +378,7 @@ impl Default for General {
             hotkey: Some(Hotkey { modifiers: Hotkey::CTRL | Hotkey::ALT | Hotkey::SHIFT, key: b'G' as u32 }),
             respect_reduced_motion: true,
             hide_from_capture: false,
+            auto_update: true,
         }
     }
 }

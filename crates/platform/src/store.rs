@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+const UPDATE_CHECK: &str = "update-check";
 
 #[derive(Clone, Debug)]
 pub struct Store {
@@ -66,6 +69,18 @@ impl Store {
     pub fn save(&self, config: &Config) -> io::Result<()> {
         std::fs::create_dir_all(&self.root)?;
         write_atomic(&self.config_path(), config.to_json().as_bytes())
+    }
+
+    /// When the last search for an update started. An unreadable date counts as long ago.
+    pub fn last_update_check(&self) -> SystemTime {
+        let seconds =
+            std::fs::read_to_string(self.root.join(UPDATE_CHECK)).ok().and_then(|t| t.trim().parse().ok());
+        UNIX_EPOCH + Duration::from_secs(seconds.unwrap_or(0).min(u32::MAX as u64))
+    }
+
+    pub fn set_last_update_check(&self, time: SystemTime) {
+        let seconds = time.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let _ = std::fs::write(self.root.join(UPDATE_CHECK), seconds.to_string());
     }
 
     fn pack_dir(&self, id: &str) -> Option<PathBuf> {
@@ -138,7 +153,7 @@ impl Store {
             self.remove_pack(&pack.id);
         }
         let _ = std::fs::remove_dir(self.root.join("packs"));
-        for file in ["config.json", "config.damaged.json", "config.tmp", "glint.log"] {
+        for file in ["config.json", "config.damaged.json", "config.tmp", "glint.log", UPDATE_CHECK] {
             let _ = std::fs::remove_file(self.root.join(file));
         }
         let _ = std::fs::remove_dir(&self.root);
@@ -251,6 +266,10 @@ mod tests {
         config.general.max_fps = 90;
         store.save(&config).unwrap();
         assert_eq!(store.load(), config);
+        assert_eq!(store.last_update_check(), UNIX_EPOCH);
+        let time = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        store.set_last_update_check(time);
+        assert_eq!(store.last_update_check(), time);
         std::fs::write(store.config_path(), "{ broken").unwrap();
         assert_eq!(store.load(), Config::default());
         assert!(store.root.join("config.damaged.json").exists());

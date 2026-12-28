@@ -6,7 +6,12 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
+/// `GLINT_ACCENT` overrides the color of Windows, for example `6EA0FF`.
 pub fn accent() -> Rgb {
+    let custom = std::env::var("GLINT_ACCENT").ok().and_then(|c| u32::from_str_radix(&c, 16).ok());
+    if let Some(c) = custom {
+        return [(c >> 16) as u8, (c >> 8) as u8, c as u8];
+    }
     // Stored as 0xAABBGGRR.
     let value = registry::read_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\DWM", "AccentColor");
     value.map_or([0, 120, 212], |v| [v as u8, (v >> 8) as u8, (v >> 16) as u8])

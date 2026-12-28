@@ -3,7 +3,8 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.0"
+# Set by the release pull request, see docs/releasing.md. Builds from main stay below every release.
+version = "0.0.0"
 edition = "2021"
 rust-version = "1.85"
 license = "MIT"
