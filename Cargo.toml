@@ -1,0 +1,35 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+repository = "https://github.com/eiserv/Glint"
+publish = false
+
+[workspace.dependencies]
+glint-core = { path = "crates/core" }
+glint-platform = { path = "crates/platform" }
+glint-render = { path = "crates/render" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+miniz_oxide = "0.8"
+windows = "0.62"
+winresource = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# CI and local iteration: optimized, but without the slow whole-program link.
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
