@@ -10,6 +10,7 @@ param([switch]$Package, [switch]$SkipChecks)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
+# PowerShell drops an unquoted -- from the arguments of a function.
 function Invoke-Cargo {
     & cargo @args
     if ($LASTEXITCODE) { throw "cargo $($args -join ' ') failed" }
@@ -17,7 +18,7 @@ function Invoke-Cargo {
 
 if (!$SkipChecks) {
     Invoke-Cargo fmt --all --check
-    Invoke-Cargo clippy --workspace --all-targets --locked -- -D warnings
+    Invoke-Cargo clippy --workspace --all-targets --locked '--' -D warnings
     Invoke-Cargo test --workspace --locked
 }
 
