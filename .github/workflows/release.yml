@@ -59,6 +59,7 @@ jobs:
         shell: pwsh
         run: ./build.ps1 -Package
       - name: Install, update and uninstall
+        timeout-minutes: 8
         shell: pwsh
         run: |
           ./scripts/test-install.ps1

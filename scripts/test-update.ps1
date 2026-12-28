@@ -17,6 +17,13 @@ function Assert([bool]$condition, [string]$message) { if (!$condition) { throw $
 function Wait-For([scriptblock]$condition) {
     for ($i = 0; $i -lt 200 -and !(& $condition); $i++) { Start-Sleep -Milliseconds 100 }
 }
+# Start-Process -Wait also waits for child processes, and the engine started by the setup never ends.
+function Invoke-Setup([string]$path, [string[]]$arguments) {
+    $process = Start-Process $path $arguments -PassThru
+    $null = $process.Handle # Without the handle the exit code is not available.
+    if (!$process.WaitForExit(60000)) { throw "$path $arguments did not finish" }
+    $process.ExitCode
+}
 function Get-Engine { @(Get-CimInstance Win32_Process -Filter "Name='glint.exe'" | Where-Object CommandLine -NotLike '*--guard*') }
 function Get-Installed { (Get-FileHash "$folder\glint-setup.exe" -ErrorAction SilentlyContinue).Hash }
 function Set-Release([string]$tag, [string]$digest) {
@@ -53,14 +60,14 @@ $job = Start-Job -ArgumentList $server, $work {
     }
 }
 try {
-    Start-Process "$root\target\quick\glint-setup.exe" '--silent' -Wait
+    Assert ((Invoke-Setup "$root\target\quick\glint-setup.exe" '--silent') -eq 0) 'the setup succeeds'
     Wait-For { (Get-Engine).Count -eq 1 }
     $old = Get-Installed
     $engine = (Get-Engine).ProcessId
     Assert ($old -and $old -ne $hash) 'the old version is installed and runs'
     # The first start opens the settings, and an open window postpones updates.
     Wait-For { Get-Process glint-settings -ErrorAction SilentlyContinue }
-    $update = { (Start-Process "$folder\glint-setup.exe" '--update' -Wait -PassThru).ExitCode }
+    $update = { Invoke-Setup "$folder\glint-setup.exe" '--update' }
 
     Assert ((& $update) -eq 0) 'a missing release is not an error'
     Set-Release 'v99.0.0' $hash
@@ -83,7 +90,7 @@ try {
     Stop-Job $job
     Remove-Job $job -Force
     if (Test-Path "$folder\glint-setup.exe") {
-        Start-Process "$folder\glint-setup.exe" '--uninstall', '--silent', '--remove-data' -Wait
+        $null = Invoke-Setup "$folder\glint-setup.exe" '--uninstall', '--silent', '--remove-data'
         Wait-For { !(Test-Path $folder) }
     }
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
