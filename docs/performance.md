@@ -11,7 +11,7 @@
 
 ## Results
 
-Version 0.1.0, 28 December 2026. Intel Core i9-14900K, drawing on its integrated UHD Graphics 770, Windows 11, 3360 x 1440 and 1760 x 1440 at 150 Hz and 100% scaling, default settings.
+First version, 28 December 2026. Intel Core i9-14900K, drawing on its integrated UHD Graphics 770, Windows 11, 3360 x 1440 and 1760 x 1440 at 150 Hz and 100% scaling, default settings.
 
 ### Engine
 

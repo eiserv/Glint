@@ -1,59 +1,62 @@
-<p align="center"><img src="assets/icon.png" width="96" alt=""></p>
-<h1 align="center">Glint</h1>
-<p align="center">Smooth motion blur and modern designs for the Windows mouse pointer and text cursor.</p>
+<div align="center">
 
-![Settings window](docs/images/settings-dark.png)
+<img src="assets/icon.png" width="104" alt="Glint logo">
 
-Glint changes how your cursor looks, never how it works. The native pointer stays in place and Glint draws behind it. Clicks, drag and drop, selections, gestures and games behave exactly as before, without added latency.
+# Glint
+
+**Smooth motion blur and modern designs for your Windows cursor.**
+
+[![CI](https://github.com/eiserv/Glint/actions/workflows/ci.yml/badge.svg)](https://github.com/eiserv/Glint/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/eiserv/Glint?color=6EA0FF)](https://github.com/eiserv/Glint/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-7C5CFF)](LICENSE)
+
+[**Download**](https://github.com/eiserv/Glint/releases/latest/download/glint-setup.exe) · [Compatibility](docs/compatibility.md) · [Contributing](CONTRIBUTING.md)
+
+<img src="docs/images/motion.png" alt="Motion settings with a live preview of the blur">
+
+</div>
+
+Glint changes how your cursor looks, never how it works. The native pointer stays in charge and Glint draws behind it, so clicks, gestures and games behave exactly as before, without added latency.
 
 ## Features
 
-- **Motion blur** that follows the real speed and direction of the pointer, in five styles
-- **Text cursor** with a kinetic trail that stretches, bends and snaps back while you type and navigate, inspired by [smear-cursor.nvim](https://github.com/sphamba/smear-cursor.nvim)
-- **Seven built-in designs**, drawn sharply at every size, plus all cursor schemes of Windows
-- **Import** of `.cur` and `.ani` files and of complete packs as zip archive, folder or `.inf`
-- **Profiles** with separate designs and blur per cursor type, switched automatically per application
-- **Optional effects**: shake to find, click rings, glow
-- **Considerate**: pauses in games, saves power, follows light mode, dark mode, accent color and the animation setting of Windows
+- **Motion blur** that follows the real speed and direction of the pointer
+- **Kinetic text cursor** with a trail that stretches, bends and snaps back while you type
+- **Seven built-in designs**, sharp at every size, plus every cursor scheme of Windows
+- **Your own cursors** from `.cur`, `.ani`, `.inf` or zip files
+- **Profiles** per application and separate settings per cursor type
+- **Extras** when you want them: shake to find, click rings, glow
+- **Considerate**: pauses in games, saves power, follows your theme and updates itself
 
-### Blur styles
+## Five kinds of blur
 
-From top to bottom: Silk (default), Shutter, Comet, Frame blend, Echo.
+<div align="center">
+<img src="docs/images/styles.png" width="720" alt="Silk, Shutter, Comet, Frame blend and Echo">
+</div>
 
-![Blur styles](docs/images/styles.png)
+## Cursors and text
 
-### Text cursor
+| Designs | Text cursor |
+| :---: | :---: |
+| <img src="docs/images/cursors.png" alt="Cursor designs"> | <img src="docs/images/text-cursor.png" alt="Text cursor settings with a live preview of the trail"> |
 
-A word jump, a jump across the line and a change of direction, 16 ms between rows.
+## Install
 
-![Text cursor](docs/images/caret.png)
+Run [`glint-setup.exe`](https://github.com/eiserv/Glint/releases/latest/download/glint-setup.exe). It needs Windows 10 (1809) or later on x64 and no administrator rights. Glint then lives next to the clock, and <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>G</kbd> pauses all effects.
 
-## Installation
+Windows may ask for a confirmation because the programs are not signed yet. Your original cursors return when you quit or uninstall Glint, and also after a crash.
 
-Download `glint-setup.exe` from the [releases](https://github.com/eiserv/Glint/releases) and run it. It installs for your user account and needs no administrator rights. Glint then lives in the notification area next to the clock. `Ctrl + Alt + Shift + G` pauses all effects.
+## Light by design
 
-The programs are not signed yet, so Windows may ask for a confirmation. Windows 10 version 1809 or later on x64 is required.
+| Memory | At rest | Moving at 150 Hz | Installer |
+| :---: | :---: | :---: | :---: |
+| 19 to 26 MB | 0% CPU | 3 to 6% of one core | 1.5 MB |
 
-To remove Glint, use **Settings > Apps > Installed apps**. Your Windows cursors come back when you quit or uninstall Glint and also after a crash. Glint never changes the cursor settings of Windows.
-
-## Resource usage
-
-| | Measured |
-| --- | --- |
-| Memory of the background process | 19 to 26 MB |
-| Processor at rest | 0.00% |
-| Processor while moving, 150 Hz | 3 to 6% of one core |
-| Installer | 1.4 MB |
-
-Details and how to repeat the measurement: [docs/performance.md](docs/performance.md).
+[How this was measured](docs/performance.md)
 
 ## Privacy
 
-No telemetry, no account, no network access. Glint does not record keystrokes and stores only its settings.
-
-## Limits
-
-Windows does not let any application draw over the Start menu, the lock screen or administrator prompts, and some programs do not reveal their text cursor. See [docs/compatibility.md](docs/compatibility.md) for the full list.
+No telemetry and no account. The only connection is a daily look at GitHub for a new version, which you can turn off. Glint never records what you type.
 
 ## Development
 
@@ -62,8 +65,8 @@ Windows does not let any application draw over the Start menu, the lock screen o
 ./build.ps1 -Package   # also create the installer in dist
 ```
 
-Start with [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/architecture.md](docs/architecture.md).
+[Architecture](docs/architecture.md) · [Guidelines](AGENTS.md) · [Security](SECURITY.md)
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The text cursor is inspired by [smear-cursor.nvim](https://github.com/sphamba/smear-cursor.nvim).

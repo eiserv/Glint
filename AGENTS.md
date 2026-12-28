@@ -16,6 +16,9 @@ Run from the repository root on Windows. Requires Rust (stable) and the Visual S
 | `cargo build --profile quick` | Optimized build without whole-program linking, for local iteration |
 | `cargo test -p glint --test recovery -- --ignored --test-threads 1` | Starts the real engine, quits and kills it, checks that the Windows cursors return |
 | `./scripts/test-install.ps1` | Installs, updates and removes the package from `dist` |
+| `./scripts/test-update.ps1` | Lets an installed copy update itself from a local server. Both scripts refuse to run while Glint is installed, CI runs them on every push |
+| `python scripts/readme-images.py` | Recreates the framed pictures of the README |
+| `python scripts/third-party.py` | Recreates `THIRD-PARTY-LICENSES.md`, required after a change of dependencies |
 | `cargo run --release -p glint-render --example bench` | CPU and GPU time per frame |
 | `cargo run --release -p glint --example drive -- 5` | CPU and memory of the running engine while the pointer moves by itself |
 | `cargo run --release -p glint --example typing` | Pointer flicker and caret events while typing into a test field |
@@ -23,7 +26,7 @@ Run from the repository root on Windows. Requires Rust (stable) and the Visual S
 | `cargo run -p glint-render --example caret -- <file.png>` | Film strip of the caret smear |
 | `cargo run -p glint-core --example assets` | Regenerates the icon and the design overview in `assets` |
 
-`GLINT_HOME` redirects all data of the programs to another folder and `GLINT_THEME=light` or `dark` overrides the theme of the settings window. Use both for tests, never the profile of the user.
+`GLINT_HOME` redirects all data of the programs to another folder and `GLINT_THEME=light` or `dark` overrides the theme of the settings window, `GLINT_ACCENT=6EA0FF` its accent color. Use them for tests, never the profile of the user.
 
 ## "Where do I find ...?"
 
@@ -50,6 +53,7 @@ Run from the repository root on Windows. Requires Rust (stable) and the Visual S
 | Game, full screen, elevation and power detection | `crates/app/src/environment.rs` |
 | UI toolkit, pages, live preview | `crates/settings/src/ui.rs`, `pages.rs`, `preview.rs` |
 | Installer and uninstaller | `crates/setup/src/main.rs` |
+| Updates from GitHub | `crates/setup/src/update.rs`, started by `search_update` in `crates/app/src/engine.rs` |
 
 ## Documentation map
 
@@ -86,7 +90,7 @@ Run from the repository root on Windows. Requires Rust (stable) and the Visual S
 - **Clickable elements** show the hand cursor and can be reached with the keyboard. `Ui::clickable` takes care of both.
 - **Descriptions in the UI**: Keep explanations out of the interface. Labels are short, and settings that need an explanation get a question mark next to the label that shows it as a tooltip.
 - **Defaults**: Enable an effect by default only if most people benefit from it and it costs nothing at rest.
-- **Privacy**: No telemetry and no network access. Never record keystrokes, window titles or screen content.
+- **Privacy**: No telemetry. The only network access is the updater in `glint-setup.exe`, which sends nothing about the user. The engine and the settings never use the network. Never record keystrokes, window titles or screen content.
 - Look at the result. Changes to effects need a look at the pictures from the examples and at the real desktop.
 
 ## Ending a run (mandatory)

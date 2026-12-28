@@ -11,7 +11,7 @@ Enhance the appearance, preserve the behavior. Windows and the active applicatio
 | `glint.exe` | Engine: cursors, overlay, caret, tray icon | Runs in the background |
 | `glint.exe --guard <pid>` | Waits for the engine to end and restores the cursors after a crash | As long as the engine |
 | `glint-settings.exe` | Settings window with live preview | Only while it is open |
-| `glint-setup.exe` | Installer, a copy of it uninstalls | On demand |
+| `glint-setup.exe` | Installer. A copy of it stays installed, updates and uninstalls | On demand |
 
 The settings are a separate program, so their memory is only in use while the window is open and a problem in them cannot affect the pointer. They write `config.json` and post a window message, the engine reads the file again.
 
@@ -43,7 +43,7 @@ The blur is an integral over the path, so its density does not depend on the fra
 
 ## Decisions
 
-**Rust with the Windows API.** Small static programs without a runtime, and memory safety for a process that runs all day and reads foreign files. Direct dependencies are the Windows bindings, `serde` for the configuration and `miniz_oxide` for archives and the installer.
+**Rust with the Windows API.** Small static programs without a runtime, and memory safety for a process that runs all day and reads foreign files. Direct dependencies are the Windows bindings, `serde` for the configuration and `miniz_oxide` for archives and the installer. HTTPS and checksums come from Windows.
 
 **Direct3D 11 with DirectComposition.** A measured comparison came before the choice. A layered window drawn by the CPU needs even less memory, but its cost grows with resolution, scaling and trail length. On the most economical GPU of a system the Direct3D route needs about 11 MB and stays cheap in every situation. A full screen swap chain was rejected because it costs memory for every pixel of every display.
 
@@ -59,12 +59,15 @@ The blur is an integral over the path, so its density does not depend on the fra
 
 **Own installer.** It installs per user, needs no administrator rights and no additional tool to build, and shares the code that restores cursors.
 
+**Updates by the installer.** The engine starts the installed `glint-setup.exe --update` at most once a day, together with a change of the foreground window, so no timer wakes the computer. The network code is therefore never loaded into the engine. The updater accepts only a newer version from this repository whose SHA-256 checksum matches, and then runs its installer silently. It waits for another day while effects are paused, a game runs or the settings are open. A failed update starts the installed version again. The checksum protects against damaged downloads, not against a compromised GitHub account. That needs signed programs, see `releasing.md`.
+
 ## Data
 
 Everything is below `%APPDATA%\Glint`:
 
 - `config.json`: settings, written atomically. A damaged file is kept as `config.damaged.json`.
 - `packs/<id>/`: imported cursors with a `pack.json`.
+- `update-check`: time of the last search for an update.
 - `glint.log`: errors of Glint itself, limited to 64 KB.
 
 Profiles are exported as a single `.glintprofile` file (JSON) that includes imported cursors.
