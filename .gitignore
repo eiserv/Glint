@@ -1,0 +1,8 @@
+/target/
+/dist/
+*.log
+*.pdb
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.claude/settings.local.json
