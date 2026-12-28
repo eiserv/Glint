@@ -9,7 +9,7 @@ use glint_render::{Adapter, Gpu, Region, Renderer, Scene, Sprite};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 
 const WIDTH: u32 = 560;
-const HEIGHT: u32 = 250;
+const HEIGHT: u32 = 130;
 
 fn main() -> windows::core::Result<()> {
     let file = std::env::args().nth(1).expect("path of the picture");
@@ -29,7 +29,7 @@ fn main() -> windows::core::Result<()> {
             let steps = 24;
             let at = |i: usize| {
                 let t = i as f32 / steps as f32;
-                (40.0 + 440.0 * t, 185.0 - 130.0 * (t * 2.6).sin())
+                (40.0 + 440.0 * t, 108.0 - 86.0 * (t * 2.6).sin())
             };
             for i in 0..=steps {
                 let (x, y) = at(i);

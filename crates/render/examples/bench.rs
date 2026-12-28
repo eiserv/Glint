@@ -15,6 +15,7 @@ const FRAMES: usize = 2000;
 fn main() -> windows::core::Result<()> {
     let software = std::env::args().any(|a| a == "software");
     let gpu = Gpu::new(if software { Adapter::Software } else { Adapter::Economical })?;
+    println!("{}\n", gpu.adapter_name());
     let mut renderer = Renderer::new(&gpu)?;
     let default = Motion::default();
     let extreme = Motion {
@@ -69,18 +70,23 @@ fn main() -> windows::core::Result<()> {
             }
         }
         wait(&gpu)?;
-        let start = Instant::now();
-        let batch = 400;
-        let gpu_time = timed(&gpu, || {
-            (0..batch).for_each(|i| run(&mut trail, &mut stamps, &mut renderer, 200 + FRAMES + i));
-        })?;
-        let _ = start;
+        // The counters are unreliable while the GPU changes its clock, so there are several tries.
+        let (batch, mut samples) = (40, Vec::new());
+        for round in 0..12 {
+            let first = 200 + FRAMES + round * batch;
+            let time = timed(&gpu, || {
+                (first..first + batch).for_each(|i| run(&mut trail, &mut stamps, &mut renderer, i));
+            })?;
+            samples.extend(time.map(|t| t / batch as f64 * 1e6));
+        }
+        samples.sort_by(f64::total_cmp);
+        let gpu_time = samples.get(samples.len() / 2).map_or("n/a".into(), |t| format!("{t:.1}"));
         times.sort_by(f64::total_cmp);
         println!(
-            "{name:<34}{:>12.1}{:>12.1}{:>12.1}{:>12}",
+            "{name:<34}{:>12.1}{:>12.1}{:>12}{:>12}",
             times.iter().sum::<f64>() / FRAMES as f64,
             times[FRAMES * 99 / 100],
-            gpu_time / batch as f64 * 1e6,
+            gpu_time,
             count / FRAMES
         );
     }
@@ -93,24 +99,21 @@ fn query(gpu: &Gpu, kind: D3D11_QUERY) -> windows::core::Result<ID3D11Query> {
     Ok(query.expect("set on success"))
 }
 
+/// Reads a query once the GPU has finished it.
 fn result<T: Default>(gpu: &Gpu, query: &ID3D11Query) -> windows::core::Result<T> {
     let mut value = T::default();
-    unsafe {
-        // GetData reports S_FALSE while pending, which the bindings turn into Ok. The caller only
-        // relies on values after an event query, so waiting for the context to finish is enough.
-        for _ in 0..200_000 {
-            gpu.context.GetData(query, Some(&mut value as *mut T as *mut _), size_of::<T>() as u32, 0)?;
-            if size_of::<T>() == 0
-                || std::slice::from_raw_parts(&value as *const T as *const u8, size_of::<T>())
-                    .iter()
-                    .any(|&b| b != 0)
-            {
-                break;
-            }
-            std::thread::yield_now();
+    let start = Instant::now();
+    while start.elapsed().as_secs() < 3 {
+        let target = Some(&mut value as *mut T as *mut _);
+        unsafe { gpu.context.GetData(query, target, size_of::<T>() as u32, 0)? };
+        // Pending queries leave the value untouched, and none of the values used here are zero.
+        let bytes = unsafe { std::slice::from_raw_parts(&value as *const T as *const u8, size_of::<T>()) };
+        if bytes.iter().any(|&b| b != 0) {
+            return Ok(value);
         }
+        std::thread::yield_now();
     }
-    Ok(value)
+    panic!("the GPU did not answer");
 }
 
 fn wait(gpu: &Gpu) -> windows::core::Result<()> {
@@ -120,7 +123,7 @@ fn wait(gpu: &Gpu) -> windows::core::Result<()> {
 }
 
 /// GPU seconds spent on the commands issued by `work`.
-fn timed(gpu: &Gpu, work: impl FnOnce()) -> windows::core::Result<f64> {
+fn timed(gpu: &Gpu, work: impl FnOnce()) -> windows::core::Result<Option<f64>> {
     let disjoint = query(gpu, D3D11_QUERY_TIMESTAMP_DISJOINT)?;
     let (start, end) = (query(gpu, D3D11_QUERY_TIMESTAMP)?, query(gpu, D3D11_QUERY_TIMESTAMP)?);
     unsafe {
@@ -133,5 +136,6 @@ fn timed(gpu: &Gpu, work: impl FnOnce()) -> windows::core::Result<f64> {
     wait(gpu)?;
     let clock: D3D11_QUERY_DATA_TIMESTAMP_DISJOINT = result(gpu, &disjoint)?;
     let (a, b): (u64, u64) = (result(gpu, &start)?, result(gpu, &end)?);
-    Ok(b.saturating_sub(a) as f64 / clock.Frequency.max(1) as f64)
+    let valid = !clock.Disjoint.as_bool() && b > a;
+    Ok(valid.then(|| (b - a) as f64 / clock.Frequency as f64))
 }

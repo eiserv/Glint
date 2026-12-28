@@ -53,6 +53,12 @@ impl Process {
     }
 }
 
+fn last_input() -> u32 {
+    let mut info = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    let _ = unsafe { GetLastInputInfo(&mut info) };
+    info.dwTime
+}
+
 fn move_to(x: f64, y: f64) {
     unsafe {
         let (sx, sy) =
@@ -160,11 +166,30 @@ fn main() {
         "{:<26}{:>10}{:>14}{:>16}{:>12}",
         "phase", "one core", "Mcycles/s", "private WS MB", "commit MB"
     );
-    move_to(origin.x as f64, origin.y as f64);
-    std::thread::sleep(Duration::from_secs(5));
-    let before = engine.cpu();
-    std::thread::sleep(Duration::from_secs_f64(seconds));
-    report("resting pointer", seconds, before);
+    let rest = |name: &str| {
+        move_to(origin.x as f64, origin.y as f64);
+        std::thread::sleep(Duration::from_secs(4));
+        // Someone may be using the computer, so only seconds without any input count.
+        let (mut cpu, mut cycles, mut counted) = (0.0, 0, 0.0);
+        for _ in 0..25 {
+            let (input, before) = (last_input(), engine.cpu());
+            std::thread::sleep(Duration::from_secs(1));
+            let after = engine.cpu();
+            if input == last_input() {
+                (cpu, cycles, counted) =
+                    (cpu + after.0 - before.0, cycles + after.1 - before.1, counted + 1.0);
+            }
+            if counted >= seconds {
+                break;
+            }
+        }
+        let now = engine.cpu();
+        report(name, f64::max(counted, 1.0), (now.0 - cpu, now.1 - cycles));
+        if counted < seconds {
+            println!("  only {counted} s without input");
+        }
+    };
+    rest("resting pointer");
     for (name, speed) in
         [("moving, 800 px/s", 800.0), ("moving, 3000 px/s", 3000.0), ("moving, 8000 px/s", 8000.0)]
     {
@@ -172,11 +197,7 @@ fn main() {
         drive(seconds, circle(speed));
         report(name, seconds, before);
     }
-    move_to(origin.x as f64, origin.y as f64);
-    std::thread::sleep(Duration::from_secs(5));
-    let before = engine.cpu();
-    std::thread::sleep(Duration::from_secs_f64(seconds));
-    report("resting again", seconds, before);
+    rest("resting again");
 }
 
 /// A two-tone window, so captures show nothing of the desktop.

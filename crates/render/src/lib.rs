@@ -72,6 +72,16 @@ impl Gpu {
         Ok(Self { device: device.expect("set on success"), context: context.cast()? })
     }
 
+    /// Name of the adapter in use.
+    pub fn adapter_name(&self) -> String {
+        let name = || unsafe {
+            let desc = self.device.cast::<IDXGIDevice>()?.GetAdapter()?.GetDesc()?;
+            let end = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
+            Result::Ok(String::from_utf16_lossy(&desc.Description[..end]))
+        };
+        name().unwrap_or_default()
+    }
+
     /// Creates a texture that can be drawn to and sampled.
     pub fn target(&self, width: u32, height: u32, format: DXGI_FORMAT) -> Result<Target> {
         let desc = texture_desc(width, height, format, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE);
