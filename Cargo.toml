@@ -17,7 +17,7 @@ glint-platform = { path = "crates/platform" }
 glint-render = { path = "crates/render" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-miniz_oxide = "0.8"
+miniz_oxide = "0.9"
 windows = "0.62"
 winresource = "0.1"
 
