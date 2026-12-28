@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/eiserv/Glint/security/advisories/new
+    about: Please report vulnerabilities privately.
+  - name: Known limits
+    url: https://github.com/eiserv/Glint/blob/main/docs/compatibility.md
+    about: Situations in which Windows or an application does not allow the effects.

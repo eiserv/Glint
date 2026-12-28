@@ -1,0 +1,15 @@
+name: Feature request
+description: Suggest an effect, a setting or an improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What would you like to do?
+      description: Describe the situation. A picture or recording of the effect you have in mind helps.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could Glint support that?
