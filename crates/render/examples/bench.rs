@@ -1,0 +1,137 @@
+//! Measures the cost of one frame on the CPU and the GPU for reproducible pointer paths.
+//! Run with `cargo run --release -p glint-render --example bench [-- software]`.
+
+use glint_core::config::{Antialiasing, Motion};
+use glint_core::designs::DESIGNS;
+use glint_core::motion::{Trail, TrailParams};
+use glint_core::CursorRole;
+use glint_render::{Adapter, Gpu, Renderer, Scene, Sprite};
+use std::time::Instant;
+use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+
+const FRAMES: usize = 2000;
+
+fn main() -> windows::core::Result<()> {
+    let software = std::env::args().any(|a| a == "software");
+    let gpu = Gpu::new(if software { Adapter::Software } else { Adapter::Economical })?;
+    let mut renderer = Renderer::new(&gpu)?;
+    let default = Motion::default();
+    let extreme = Motion {
+        length: 1200.0,
+        persistence_ms: 600.0,
+        antialiasing: Antialiasing::High,
+        intensity: 1.0,
+        ..Motion::default()
+    };
+    println!(
+        "{:<34}{:>12}{:>12}{:>12}{:>12}",
+        "scenario", "cpu avg us", "cpu p99 us", "gpu avg us", "stamps"
+    );
+    for (name, motion, size, speed, hz) in [
+        ("default, 1500 px/s, 144 Hz", &default, 32, 1500.0, 144.0),
+        ("default, 6000 px/s, 144 Hz", &default, 32, 6000.0, 144.0),
+        ("default, 6000 px/s, 360 Hz", &default, 32, 6000.0, 360.0),
+        ("default, 200% scaling, 144 Hz", &default, 64, 8000.0, 144.0),
+        ("maximum settings, 200%, 144 Hz", &extreme, 64, 12000.0, 144.0),
+    ] {
+        let sprite = Sprite::new(&gpu, &DESIGNS[0].render(CursorRole::Arrow, size, [0; 3], 0))?;
+        let params = TrailParams::new(motion, 1.0, size as f32 / 32.0, sprite.visible_width);
+        let target = gpu.target(3072, 3072, DXGI_FORMAT_B8G8R8A8_UNORM)?;
+        let frame = 1.0 / hz;
+        let (mut trail, mut stamps, mut times, mut count) = (Trail::default(), Vec::new(), Vec::new(), 0);
+        let radius = 700.0;
+        let run = |trail: &mut Trail, stamps: &mut Vec<_>, renderer: &mut Renderer, i: usize| {
+            // A circle keeps the speed constant and bends the trail.
+            let t = i as f64 * frame;
+            let angle = (t * speed / radius) as f32;
+            trail.push(1500.0 + radius as f32 * angle.cos(), 1500.0 + radius as f32 * angle.sin(), t, frame);
+            trail.prune(t, params.persistence);
+            trail.stamps(t, frame, &params, stamps);
+            let scene = Scene { sprite: Some(&sprite), stamps, opacity: 0.6, ..Default::default() };
+            let bounds = scene.bounds();
+            if !bounds.is_empty() {
+                renderer.render(&gpu, &target.rtv, (0, 0), bounds, &scene).unwrap();
+            }
+        };
+        for i in 0..200 {
+            run(&mut trail, &mut stamps, &mut renderer, i);
+        }
+        for i in 200..200 + FRAMES {
+            let start = Instant::now();
+            run(&mut trail, &mut stamps, &mut renderer, i);
+            unsafe { gpu.context.Flush() };
+            times.push(start.elapsed().as_secs_f64() * 1e6);
+            count += stamps.len();
+            if i % 16 == 0 {
+                // Keeps the queue short, as presenting does in the real program.
+                wait(&gpu)?;
+            }
+        }
+        wait(&gpu)?;
+        let start = Instant::now();
+        let batch = 400;
+        let gpu_time = timed(&gpu, || {
+            (0..batch).for_each(|i| run(&mut trail, &mut stamps, &mut renderer, 200 + FRAMES + i));
+        })?;
+        let _ = start;
+        times.sort_by(f64::total_cmp);
+        println!(
+            "{name:<34}{:>12.1}{:>12.1}{:>12.1}{:>12}",
+            times.iter().sum::<f64>() / FRAMES as f64,
+            times[FRAMES * 99 / 100],
+            gpu_time / batch as f64 * 1e6,
+            count / FRAMES
+        );
+    }
+    Ok(())
+}
+
+fn query(gpu: &Gpu, kind: D3D11_QUERY) -> windows::core::Result<ID3D11Query> {
+    let mut query = None;
+    unsafe { gpu.device.CreateQuery(&D3D11_QUERY_DESC { Query: kind, MiscFlags: 0 }, Some(&mut query))? };
+    Ok(query.expect("set on success"))
+}
+
+fn result<T: Default>(gpu: &Gpu, query: &ID3D11Query) -> windows::core::Result<T> {
+    let mut value = T::default();
+    unsafe {
+        // GetData reports S_FALSE while pending, which the bindings turn into Ok. The caller only
+        // relies on values after an event query, so waiting for the context to finish is enough.
+        for _ in 0..200_000 {
+            gpu.context.GetData(query, Some(&mut value as *mut T as *mut _), size_of::<T>() as u32, 0)?;
+            if size_of::<T>() == 0
+                || std::slice::from_raw_parts(&value as *const T as *const u8, size_of::<T>())
+                    .iter()
+                    .any(|&b| b != 0)
+            {
+                break;
+            }
+            std::thread::yield_now();
+        }
+    }
+    Ok(value)
+}
+
+fn wait(gpu: &Gpu) -> windows::core::Result<()> {
+    let event = query(gpu, D3D11_QUERY_EVENT)?;
+    unsafe { gpu.context.End(&event) };
+    result::<u32>(gpu, &event).map(drop)
+}
+
+/// GPU seconds spent on the commands issued by `work`.
+fn timed(gpu: &Gpu, work: impl FnOnce()) -> windows::core::Result<f64> {
+    let disjoint = query(gpu, D3D11_QUERY_TIMESTAMP_DISJOINT)?;
+    let (start, end) = (query(gpu, D3D11_QUERY_TIMESTAMP)?, query(gpu, D3D11_QUERY_TIMESTAMP)?);
+    unsafe {
+        gpu.context.Begin(&disjoint);
+        gpu.context.End(&start);
+        work();
+        gpu.context.End(&end);
+        gpu.context.End(&disjoint);
+    }
+    wait(gpu)?;
+    let clock: D3D11_QUERY_DATA_TIMESTAMP_DISJOINT = result(gpu, &disjoint)?;
+    let (a, b): (u64, u64) = (result(gpu, &start)?, result(gpu, &end)?);
+    Ok(b.saturating_sub(a) as f64 / clock.Frequency.max(1) as f64)
+}
