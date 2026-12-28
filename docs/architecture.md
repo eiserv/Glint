@@ -1,0 +1,70 @@
+# Architecture
+
+## Principle
+
+Enhance the appearance, preserve the behavior. Windows and the active application stay in charge of the pointer position, of all input and of every cursor state. If Glint draws slowly, fails or disappears, the mouse works exactly as before.
+
+## Programs
+
+| Program | Role | Lifetime |
+| --- | --- | --- |
+| `glint.exe` | Engine: cursors, overlay, caret, tray icon | Runs in the background |
+| `glint.exe --guard <pid>` | Waits for the engine to end and restores the cursors after a crash | As long as the engine |
+| `glint-settings.exe` | Settings window with live preview | Only while it is open |
+| `glint-setup.exe` | Installer, a copy of it uninstalls | On demand |
+
+The settings are a separate program, so their memory is only in use while the window is open and a problem in them cannot affect the pointer. They write `config.json` and post a window message, the engine reads the file again.
+
+## Crates
+
+```
+glint-core       rules without Windows: configuration, formats, designs, motion
+  glint-platform   cursors, files, registry, messages
+  glint-render     Direct3D 11 renderer and the effects shared by desktop and preview
+    glint            engine
+    glint-settings   settings window
+    glint-setup      installer (uses only glint-platform)
+```
+
+## Threads of the engine
+
+- **Main**: hidden window for the tray icon, the shortcut and system messages. Decides which profile applies and whether effects are paused, and publishes that as one immutable state.
+- **Pointer**: owns the overlay. Sleeps until raw input, a caret event or a new state arrives, then draws one frame per compositor tick until nothing moves.
+- **Caret**: receives accessibility events of the foreground process. Its COM calls can block on a hanging application, which is why it is separate from drawing.
+
+## One frame
+
+1. Read position, visibility and image of the current cursor with `GetCursorInfo`.
+2. Add the position to the trail, smooth the path and turn it into weighted copies of the cursor.
+3. Add up the copies in a 16 bit float target, then convert the sum to a premultiplied color with a little noise against banding.
+4. Draw into a DirectComposition surface that is just large enough and commit pixels and position together.
+
+The blur is an integral over the path, so its density does not depend on the frame rate or on the sampling density.
+
+## Decisions
+
+**Rust with the Windows API.** Small static programs without a runtime, and memory safety for a process that runs all day and reads foreign files. Direct dependencies are the Windows bindings, `serde` for the configuration and `miniz_oxide` for archives and the installer.
+
+**Direct3D 11 with DirectComposition.** A measured comparison came before the choice. A layered window drawn by the CPU needs even less memory, but its cost grows with resolution, scaling and trail length. On the most economical GPU of a system the Direct3D route needs about 11 MB and stays cheap in every situation. A full screen swap chain was rejected because it costs memory for every pixel of every display.
+
+**The native cursor remains.** Hiding it and drawing an own pointer would add at least one frame of latency and would leave people without a pointer after a failure. The blur sits behind the native cursor, where a frame of delay is not visible. The shake effect enlarges the native cursor itself for the same reason.
+
+**`SetSystemCursor` instead of cursor settings.** The registry is never changed, therefore `SPI_SETCURSORS` always brings back exactly what the user has configured, and so does signing out.
+
+**Raw input instead of a hook.** A low level mouse hook sits in the input path and can delay every event of the system. Raw input is a copy. Glint uses it as a wake-up call and for click rings.
+
+**Accessibility events for the caret.** They are delivered into the process of Glint and need no code in other applications. The front of the smear is attached to the caret of the application, which is already at its destination, so typing is never delayed.
+
+**Own UI toolkit.** WinUI needs a separate runtime and more than 100 MB of memory. The window uses Direct2D and about two dozen controls in immediate mode. The price is that screen readers cannot read it yet, see `compatibility.md`.
+
+**Own installer.** It installs per user, needs no administrator rights and no additional tool to build, and shares the code that restores cursors.
+
+## Data
+
+Everything is below `%APPDATA%\Glint`:
+
+- `config.json`: settings, written atomically. A damaged file is kept as `config.damaged.json`.
+- `packs/<id>/`: imported cursors with a `pack.json`.
+- `glint.log`: errors of Glint itself, limited to 64 KB.
+
+Profiles are exported as a single `.glintprofile` file (JSON) that includes imported cursors.
