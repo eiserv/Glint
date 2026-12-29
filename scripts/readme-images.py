@@ -22,7 +22,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "images"
 SETTINGS = ROOT / "target" / "quick" / "glint-settings.exe"
 VIOLET, CYAN = (124, 92, 255), (24, 199, 216)
-STYLES = ["Silk", "Shutter", "Comet", "Frame blend", "Echo"]
+STYLES = ["Silk", "Shutter", "Comet", "Ink", "Mist", "Frame blend", "Echo"]
 
 user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
 user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))

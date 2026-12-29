@@ -38,7 +38,7 @@ fn main() -> windows::core::Result<()> {
             let mut stamps = Vec::new();
             trail.stamps(steps as f64 * frame, frame, &params, &mut stamps);
             let (x, y) = at(steps);
-            let head = Stamp { x: x.round(), y: y.round(), scale: 1.0, weight: 1.0, soft: 0.0 };
+            let head = Stamp { x: x.round(), y: y.round(), scale: 1.0, weight: 1.0, ..Default::default() };
             let scene = Scene {
                 sprite: Some(&sprite),
                 stamps: &stamps,

@@ -11,7 +11,7 @@ Glint supports Windows 10 version 1809 and later on x64. It is developed on Wind
 | Animated cursors | The native cursor stays animated, the blur uses its first frame. |
 | Start menu, taskbar flyouts, notifications | Windows places them above all normal windows. The blur is covered there, the cursor design still applies. |
 | Sign-in screen, lock screen and administrator prompts | Windows shows them on a separate desktop that no application can draw on. |
-| Applications running as administrator | Windows does not report their mouse input to normal programs. Unless Glint runs as administrator too, it checks the position 25 times per second there until it moves, so the blur can start slightly later. Click rings do not work. |
+| Applications running as administrator | Windows does not report their mouse input to normal programs. Unless Glint runs as administrator too, it checks the position 25 times per second there until it moves, so the blur can start slightly later. Click animations do not work. |
 | Exclusive full screen and games | Effects pause automatically. Borderless games are recognized by a hidden or confined pointer. Add an application rule if a game is missed. |
 | Hidden pointer | Nothing is drawn, for example while a video plays or a game uses the mouse to look around. |
 | Touch and pen | Windows hides the pointer, so there is no effect. |

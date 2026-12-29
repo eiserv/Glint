@@ -37,7 +37,9 @@ const UPDATE_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 /// Leaves the sign-in to more important programs and gives the network time to connect.
 const UPDATE_DELAY: Duration = Duration::from_secs(5 * 60);
 
-const HOTKEY_ID: i32 = 1;
+const HOTKEYS: usize = 2;
+const PAUSE_HOTKEY: usize = 0;
+const FIND_HOTKEY: usize = 1;
 const RECHECK_TIMER: usize = 1;
 const RELOAD_TIMER: usize = 2;
 const AWAKE_TIMER: usize = 3;
@@ -62,7 +64,7 @@ struct Engine {
     foreground: Foreground,
     elevated: bool,
     paused_by_user: bool,
-    hotkey: Option<Hotkey>,
+    hotkeys: [Option<Hotkey>; HOTKEYS],
     tray: Tray,
     awake: KeepAwake,
     /// The lock screen is shown.
@@ -129,7 +131,7 @@ pub fn run(background: bool) -> Result<()> {
             foreground: Foreground::detect(),
             elevated: is_elevated(),
             paused_by_user: false,
-            hotkey: None,
+            hotkeys: [None; HOTKEYS],
             tray: Tray::new(window),
             awake: KeepAwake::new(window, AWAKE_TIMER),
             locked: false,
@@ -211,7 +213,8 @@ impl Engine {
         self.awake.update(&general.awake, !self.locked && !battery_low);
         let accent = theme::accent();
         self.apply_cursors(&profile, accent);
-        self.register_hotkey(general.hotkey);
+        self.register_hotkey(PAUSE_HOTKEY, general.hotkey);
+        self.register_hotkey(FIND_HOTKEY, general.find_hotkey);
         self.shared.publish(State {
             profile,
             accent,
@@ -270,25 +273,25 @@ impl Engine {
         }
     }
 
-    fn register_hotkey(&mut self, hotkey: Option<Hotkey>) {
-        if self.hotkey == hotkey {
+    fn register_hotkey(&mut self, index: usize, hotkey: Option<Hotkey>) {
+        if self.hotkeys[index] == hotkey {
             return;
         }
         unsafe {
-            if self.hotkey.is_some() {
-                let _ = UnregisterHotKey(Some(self.window), HOTKEY_ID);
+            if self.hotkeys[index].is_some() {
+                let _ = UnregisterHotKey(Some(self.window), index as i32);
             }
             if let Some(h) = hotkey {
                 // Another program may already own the combination. The tray menu still works.
                 let _ = RegisterHotKey(
                     Some(self.window),
-                    HOTKEY_ID,
+                    index as i32,
                     HOT_KEY_MODIFIERS(h.modifiers) | MOD_NOREPEAT,
                     h.key,
                 );
             }
         }
-        self.hotkey = hotkey;
+        self.hotkeys[index] = hotkey;
     }
 
     fn toggle_pause(&mut self) {
@@ -392,6 +395,7 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
             return LRESULT(ipc::STATUS_RUNNING | if paused { ipc::STATUS_PAUSED } else { 0 });
         }
         ipc::QUIT | WM_CLOSE => ignore(DestroyWindow(window)),
+        WM_HOTKEY if w.0 == FIND_HOTKEY => ignore(with(|e| e.shared.find_pointer())),
         WM_HOTKEY => ignore(with(Engine::toggle_pause)),
         CHECK => ignore(with(Engine::check)),
         WM_TIMER if w.0 == RECHECK_TIMER => ignore(with(Engine::check)),
