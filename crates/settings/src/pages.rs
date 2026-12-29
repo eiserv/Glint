@@ -737,6 +737,40 @@ impl App {
             &mut g.respect_reduced_motion,
         );
 
+        ui.section("Keep awake");
+        let a = &mut g.awake;
+        c |= ui.toggle("Keep awake", "Keeps the computer and the display on, and shows you as present in chat applications while nobody uses the mouse or keyboard. Stops when you lock the computer or the battery saver starts. Also available in the menu next to the clock.", &mut a.enabled);
+        if a.enabled {
+            c |= ui.toggle("Move the pointer", "Moves the pointer a few pixels and back. It waits during games, videos, presentations and open menus.", &mut a.move_pointer);
+            c |= ui.toggle("Click", "Clicks on a tiny invisible window that Glint puts below the pointer for a moment. The click never reaches another application, and there is none if anything covers that window.", &mut a.click);
+        }
+        if a.enabled && (a.move_pointer || a.click) {
+            let mut minutes = a.after_s as f32 / 60.0;
+            if ui.slider(
+                "Start after",
+                "Time without any input before Glint acts.",
+                &mut minutes,
+                0.5..=30.0,
+                0.5,
+                |v| format!("{v:.1} min"),
+            ) {
+                a.after_s = (minutes * 60.0).round() as u32;
+                c = true;
+            }
+            let mut seconds = a.interval_s as f32;
+            if ui.slider(
+                "Repeat every",
+                "Most chat applications show you as away after five minutes.",
+                &mut seconds,
+                10.0..=600.0,
+                10.0,
+                |v| format!("{v:.0} s"),
+            ) {
+                a.interval_s = seconds.round() as u32;
+                c = true;
+            }
+        }
+
         ui.section("Performance");
         let options: Vec<_> = FPS.iter().map(|(_, name)| *name).collect();
         let mut i = FPS.iter().position(|(fps, _)| *fps == g.max_fps).unwrap_or(0);

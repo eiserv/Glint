@@ -97,7 +97,7 @@ unsafe fn pointer_visible() -> bool {
     GetCursorInfo(&mut info).is_ok() && info.flags == CURSOR_SHOWING
 }
 
-unsafe fn pointer_confined() -> bool {
+pub unsafe fn pointer_confined() -> bool {
     let mut clip = RECT::default();
     let screen = virtual_screen();
     GetClipCursor(&mut clip).is_ok()
