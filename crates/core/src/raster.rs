@@ -165,33 +165,58 @@ pub struct Layer {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Outline {
-    pub color: Color,
+    pub paint: Paint,
     pub width: f32,
     /// Keeps the outline from showing through a translucent fill.
     pub hollow: bool,
 }
 
-/// Renders layers back to front on top of one outline and one soft shadow for all of them.
-pub fn render(layers: &[Layer], outline: Outline, shadow: f32, size: u32) -> Image {
+/// The soft edge around the outline.
+#[derive(Clone, Copy, Debug)]
+pub enum Shadow {
+    None,
+    /// Black, slightly below the shape, with the given strength.
+    Drop(f32),
+    /// A colored light on all sides.
+    Halo(Color),
+}
+
+/// Renders layers back to front on top of one outline and one soft shadow for all of them. `block`
+/// is the edge length of the visible pixels. More than one gives the look of old computers, for
+/// which even a single one has no smooth edges.
+pub fn render(layers: &[Layer], outline: Outline, shadow: Shadow, size: u32, block: Option<u32>) -> Image {
     let mut image = Image::new(size, size);
     let unit = GRID / size as f32;
-    let coverage = |d: f32| (0.5 - d / unit).clamp(0.0, 1.0);
+    let coverage = |d: f32| match block {
+        // A little more than the shape, otherwise thin lines fall between the middles of two pixels.
+        Some(block) => (d <= 0.2 * block as f32 * unit) as u32 as f32,
+        None => (0.5 - d / unit).clamp(0.0, 1.0),
+    };
+    let block = block.unwrap_or(1).max(1);
+    let middle = |pixel: u32| ((pixel / block * block) as f32 + block as f32 / 2.0) * unit;
     let union = |p: Point| {
         let shapes = layers.iter().filter(|l| l.outlined).flat_map(|l| &l.shapes);
         shapes.map(|s| s.distance(p)).fold(f32::MAX, f32::min)
     };
     for (i, pixel) in image.pixels.chunks_exact_mut(4).enumerate() {
-        let p = ((i as u32 % size) as f32 * unit + unit / 2.0, (i as u32 / size) as f32 * unit + unit / 2.0);
+        let p = (middle(i as u32 % size), middle(i as u32 / size));
         let mut out = [0.0f32; 4]; // premultiplied
-        if shadow > 0.0 {
-            let d = union((p.0 - 0.5, p.1 - 1.0)) - outline.width;
-            let soft = (1.0 - (d + 0.8) / 2.6).clamp(0.0, 1.0);
-            out[3] = soft * soft * shadow;
+        match shadow {
+            Shadow::None => {}
+            Shadow::Drop(strength) => {
+                let d = union((p.0 - 0.5, p.1 - 1.0)) - outline.width;
+                let soft = (1.0 - (d + 0.8) / 2.6).clamp(0.0, 1.0);
+                out[3] = soft * soft * strength;
+            }
+            Shadow::Halo(color) => {
+                let soft = (1.0 - (union(p) - outline.width) / 3.4).clamp(0.0, 1.0);
+                over(&mut out, color, soft * soft);
+            }
         }
         let d = union(p);
         let inside = if outline.hollow { coverage(d) } else { 0.0 };
         out.iter_mut().for_each(|v| *v *= 1.0 - inside);
-        over(&mut out, outline.color, coverage(d - outline.width) - inside);
+        over(&mut out, outline.paint.at(p.1), coverage(d - outline.width) - inside);
         for layer in layers {
             let d = layer.shapes.iter().map(|s| s.distance(p)).fold(f32::MAX, f32::min);
             over(&mut out, layer.paint.at(p.1), coverage(d));
