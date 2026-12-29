@@ -62,6 +62,8 @@ struct Engine {
     generation: u64,
     dpi: u32,
     foreground: Foreground,
+    /// The game hid its pointer when it was looked at last.
+    pointer_lost: bool,
     elevated: bool,
     paused_by_user: bool,
     hotkeys: [Option<Hotkey>; HOTKEYS],
@@ -129,6 +131,7 @@ pub fn run(background: bool) -> Result<()> {
             generation: 0,
             dpi: windows::Win32::UI::HiDpi::GetDpiForSystem(),
             foreground: Foreground::detect(),
+            pointer_lost: false,
             elevated: is_elevated(),
             paused_by_user: false,
             hotkeys: [None; HOTKEYS],
@@ -207,7 +210,7 @@ impl Engine {
         .clone();
         let general = self.config.general.clone();
         let automatic = rule == Some(AppAction::Pause)
-            || self.foreground.should_pause(&general)
+            || rule != Some(AppAction::Show) && general.pauses(self.foreground.screen)
             || general.respect_reduced_motion && !theme::animations_enabled();
         let battery_low = should_save_power(PowerSaving::BatterySaver);
         self.awake.update(&general.awake, !self.locked && !battery_low);
@@ -228,8 +231,10 @@ impl Engine {
             self.search_update();
         }
         unsafe {
-            // Leaving full screen does not always change the foreground window.
-            if self.foreground.should_pause(&self.config.general) {
+            // Leaving full screen does not always change the foreground window, and games show and
+            // hide their pointer at any time.
+            let screen = self.foreground.screen;
+            if screen.game || self.config.general.pauses(screen) {
                 SetTimer(Some(self.window), RECHECK_TIMER, 2000, None);
             } else {
                 let _ = KillTimer(Some(self.window), RECHECK_TIMER);
@@ -239,7 +244,12 @@ impl Engine {
 
     /// Looks at the foreground window again. Without a change the other threads stay asleep.
     fn check(&mut self) {
-        if Foreground::detect() != self.foreground {
+        let now = Foreground::detect();
+        // Many games hide the pointer while the camera turns. Only a longer absence pauses the effects.
+        let lost = now.only_lost_pointer(&self.foreground);
+        let just_lost = lost && !std::mem::replace(&mut self.pointer_lost, lost);
+        self.pointer_lost = lost;
+        if now != self.foreground && !just_lost {
             self.update();
         }
     }

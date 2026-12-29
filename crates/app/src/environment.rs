@@ -1,6 +1,6 @@
 //! Observations about the foreground application, displays and power.
 
-use glint_core::config::{General, PowerSaving};
+use glint_core::config::{PowerSaving, Screen};
 use glint_platform::from_wide;
 use windows::core::PWSTR;
 use windows::Win32::Foundation::*;
@@ -17,8 +17,7 @@ pub struct Foreground {
     /// Lower case executable name.
     pub exe: String,
     pub elevated: bool,
-    pub fullscreen: bool,
-    pub game: bool,
+    pub screen: Screen,
 }
 
 impl Foreground {
@@ -32,16 +31,20 @@ impl Foreground {
             let mut pid = 0;
             GetWindowThreadProcessId(window, Some(&mut pid));
             (result.exe, result.elevated) = process_info(pid);
-            result.fullscreen = is_fullscreen(window);
+            let fullscreen = is_fullscreen(window);
             let exclusive = SHQueryUserNotificationState().is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN);
             // Borderless games hide or confine the pointer, videos and presentations do not.
-            result.game = exclusive || result.fullscreen && (!pointer_visible() || pointer_confined());
+            let hidden = !pointer_visible();
+            let game = exclusive || fullscreen && (hidden || pointer_confined());
+            result.screen = Screen { fullscreen, game, pointer_hidden: game && hidden };
             result
         }
     }
 
-    pub fn should_pause(&self, general: &General) -> bool {
-        general.pause_in_games && self.game || general.pause_in_fullscreen && self.fullscreen
+    /// Whether the only news is that a game hides its pointer.
+    pub fn only_lost_pointer(&self, before: &Self) -> bool {
+        let visible = Screen { pointer_hidden: false, ..self.screen };
+        self.screen.pointer_hidden && *before == Self { screen: visible, ..self.clone() }
     }
 }
 
@@ -94,7 +97,7 @@ unsafe fn is_fullscreen(window: HWND) -> bool {
 
 unsafe fn pointer_visible() -> bool {
     let mut info = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..Default::default() };
-    GetCursorInfo(&mut info).is_ok() && info.flags == CURSOR_SHOWING
+    GetCursorInfo(&mut info).is_ok() && info.flags == CURSOR_SHOWING && !info.hCursor.is_invalid()
 }
 
 pub unsafe fn pointer_confined() -> bool {

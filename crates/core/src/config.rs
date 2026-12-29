@@ -359,10 +359,32 @@ impl Profile {
     }
 }
 
+/// When games pause the effects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GamePause {
+    /// Games that hide the pointer use the mouse to look around. All others are played with it.
+    #[default]
+    PointerHidden,
+    Always,
+    Never,
+}
+
+/// What is known about the window in the foreground.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Screen {
+    pub fullscreen: bool,
+    pub game: bool,
+    /// The game hides the pointer. Other applications do so as well, for example during typing.
+    pub pointer_hidden: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", tag = "action", content = "profile")]
 pub enum AppAction {
     Pause,
+    /// Neither games nor full screen pause the effects.
+    Show,
     Profile(String),
 }
 
@@ -415,7 +437,11 @@ pub struct General {
     pub max_fps: u32,
     /// Render slow movement at half rate.
     pub adaptive_fps: bool,
-    pub pause_in_games: bool,
+    pub games: GamePause,
+    /// The switch before `games` existed. It is only read.
+    #[serde(skip_serializing)]
+    pub pause_in_games: Option<bool>,
+    /// Pause in full screen applications that are not games.
     pub pause_in_fullscreen: bool,
     pub power_saving: PowerSaving,
     pub hotkey: Option<Hotkey>,
@@ -433,7 +459,8 @@ impl Default for General {
         Self {
             max_fps: 0,
             adaptive_fps: true,
-            pause_in_games: true,
+            games: GamePause::default(),
+            pause_in_games: None,
             pause_in_fullscreen: false,
             power_saving: PowerSaving::default(),
             hotkey: Some(Hotkey { modifiers: Hotkey::CTRL | Hotkey::ALT | Hotkey::SHIFT, key: b'G' as u32 }),
@@ -442,6 +469,17 @@ impl Default for General {
             hide_from_capture: false,
             auto_update: true,
             awake: Awake::default(),
+        }
+    }
+}
+
+impl General {
+    pub fn pauses(&self, screen: Screen) -> bool {
+        match (screen.game, self.games) {
+            (true, GamePause::PointerHidden) => screen.pointer_hidden,
+            (true, GamePause::Always) => true,
+            (true, GamePause::Never) => false,
+            (false, _) => self.pause_in_fullscreen && screen.fullscreen,
         }
     }
 }
@@ -507,6 +545,9 @@ impl Config {
         }
         if self.general.max_fps != 0 {
             self.general.max_fps = self.general.max_fps.clamp(24, 1000);
+        }
+        if self.general.pause_in_games.take() == Some(false) {
+            self.general.games = GamePause::Never;
         }
         let awake = &mut self.general.awake;
         awake.after_s = awake.after_s.clamp(30, 1800);
@@ -628,6 +669,23 @@ mod tests {
         assert_eq!(config.general.hotkey, None);
         assert_eq!((config.general.awake.after_s, config.general.awake.interval_s), (30, 10));
         assert!(Config::parse(r#"{"version":99}"#).is_err());
+    }
+
+    #[test]
+    fn games_with_a_pointer_keep_their_effects() {
+        let general = General { pause_in_fullscreen: true, ..Default::default() };
+        let video = Screen { fullscreen: true, ..Default::default() };
+        let strategy = Screen { game: true, ..video };
+        let shooter = Screen { pointer_hidden: true, ..strategy };
+        assert!(general.pauses(video) && general.pauses(shooter));
+        assert!(!general.pauses(strategy) && !general.pauses(Screen::default()));
+        let general = General { games: GamePause::Always, ..Default::default() };
+        assert!(general.pauses(strategy) && !general.pauses(video));
+
+        let old = |value| Config::parse(&format!(r#"{{"general":{{"pause_in_games":{value}}}}}"#)).unwrap();
+        assert_eq!(old(false).general.games, GamePause::Never);
+        assert_eq!(old(true).general.games, GamePause::PointerHidden);
+        assert!(!old(false).to_json().contains("pause_in_games"));
     }
 
     #[test]
