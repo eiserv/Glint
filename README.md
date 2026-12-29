@@ -26,6 +26,7 @@ Glint changes how your cursor looks, never how it works. The native pointer stay
 - **Your own cursors** from `.cur`, `.ani`, `.inf` or zip files
 - **Profiles** per application and separate settings per cursor type
 - **Extras** when you want them: shake to find, click rings, glow
+- **Keep awake** on request: the computer stays on and you stay present, with clicks that can never hit another window
 - **Considerate**: pauses in games, saves power, follows your theme and updates itself
 
 ## Five kinds of blur

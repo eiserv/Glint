@@ -16,6 +16,7 @@ Run from the repository root on Windows. Requires Rust (stable) and the Visual S
 | `cargo build --profile quick` | Optimized build without whole-program linking, for local iteration |
 | `cargo test -p glint --test recovery -- --ignored --test-threads 1` | Starts the real engine, quits and kills it, checks that the Windows cursors return |
 | `cargo test -p glint --test rest -- --ignored` | Starts the real engine and checks that nothing wakes it at rest |
+| `cargo test -p glint --test awake -- --ignored` | Starts the real engine and checks that keep awake never clicks on another window |
 | `./scripts/test-install.ps1` | Installs, updates and removes the package from `dist` |
 | `./scripts/test-update.ps1` | Lets an installed copy update itself from a local server. Both scripts refuse to run while Glint is installed, CI runs them on every push |
 | `python scripts/readme-images.py` | Recreates the framed pictures of the README |
@@ -49,6 +50,7 @@ Run from the repository root on Windows. Requires Rust (stable) and the Visual S
 | Profile, pause and shortcut decisions, tray | `crates/app/src/engine.rs`, `tray.rs` |
 | Drawing thread and frame pacing | `crates/app/src/pointer.rs` |
 | Click-through overlay window | `crates/app/src/overlay.rs` |
+| When keep awake acts, and its safe click | `crates/core/src/awake.rs`, `crates/app/src/awake.rs` |
 | Finding the caret of other applications | `crates/app/src/caret.rs` |
 | Restoring cursors after a crash | `crates/app/src/guard.rs` |
 | Game, full screen, elevation and power detection | `crates/app/src/environment.rs` |
@@ -67,7 +69,7 @@ Run from the repository root on Windows. Requires Rust (stable) and the Visual S
 | `CONTRIBUTING.md`, `SECURITY.md` | You contribute or handle a report |
 
 ## Code conventions
-- **Never touch input.** No hooks, no injected code, no synthetic events, no moved pointer. Movement is observed through raw input after the fact, and the position always comes from Windows. Examples that move the pointer are test tools and never part of a shipped program.
+- **Never touch input.** No hooks, no injected code, no synthetic events, no moved pointer. The single exception is the keep awake mode in `crates/app/src/awake.rs`: off by default, only while nobody is there, and it clicks on nothing but its own window. Keep it isolated and run the test `awake` after changes. Movement is observed through raw input after the fact, and the position always comes from Windows. Examples that move the pointer are test tools and never part of a shipped program.
 - **The native cursor stays the real one.** Glint changes its image with `SetSystemCursor` and draws behind it. Never hide it and never draw a second pointer.
 - **Never write the cursor settings in the registry.** This is what makes `SPI_SETCURSORS` a complete restoration at any time.
 - Every way out restores the Windows cursors: quitting, signing out, a crash, an uninstall. Run the recovery test after changes to this area.

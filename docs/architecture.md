@@ -2,7 +2,7 @@
 
 ## Principle
 
-Enhance the appearance, preserve the behavior. Windows and the active application stay in charge of the pointer position, of all input and of every cursor state. If Glint draws slowly, fails or disappears, the mouse works exactly as before.
+Enhance the appearance, preserve the behavior. Windows and the active application stay in charge of the pointer position, of all input and of every cursor state. Only the keep awake mode creates input, and only if it was turned on and nobody is there. If Glint draws slowly, fails or disappears, the mouse works exactly as before.
 
 ## Programs
 
@@ -54,6 +54,14 @@ The blur is an integral over the path, so its density does not depend on the fra
 **Raw input instead of a hook.** A low level mouse hook sits in the input path and can delay every event of the system. Raw input is a copy. Glint uses it as a wake-up call and for click rings. It is not free either: at 1000 reports per second the messages cost more than the drawing, so the registration ends with the first frame of a movement.
 
 **Accessibility events for the caret.** They are delivered into the process of Glint and need no code in other applications. The front of the smear is attached to the caret of the application, which is already at its destination, so typing is never delayed.
+
+**A click that cannot hit anything.** Keep awake uses `SetThreadExecutionState` for the computer and the display. Chat applications look at the time of the last input instead, so it also moves the pointer 12 pixels and back, and clicks if that is turned on. No rule could tell a harmless place on the screen from a dangerous one, so Glint brings its own: a tiny, practically invisible window below the pointer. The click only happens if
+
+1. nobody used the mouse or keyboard since the pointer went there,
+2. there is no game, full screen window, open menu, drag or held button, and no window has captured the mouse,
+3. Windows confirms with `WindowFromPoint` that the position belongs to the window of Glint.
+
+Moving there, pressing, releasing and moving back is one `SendInput` call, and Windows never mixes other input into one. If the window does not report the click afterwards, there are no more clicks. The mode pauses on the lock screen and with the battery saver.
 
 **Own UI toolkit.** WinUI needs a separate runtime and more than 100 MB of memory. The window uses Direct2D and about two dozen controls in immediate mode. The price is that screen readers cannot read it yet, see `compatibility.md`.
 
