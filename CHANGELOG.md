@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/eiserv/Glint/compare/v0.2.0...v0.3.0) (2026-12-29)
+
+
+### Features
+
+* keep the effects in games that are played with the pointer ([e4e6549](https://github.com/eiserv/Glint/commit/e4e6549fd307b9b19f60515ba5c012513330930c))
+
 ## [0.2.0](https://github.com/eiserv/Glint/compare/v0.1.0...v0.2.0) (2026-12-29)
 
 
