@@ -21,7 +21,7 @@ Builds from `main` have version 0.0.0 until the first release. The workflow stop
 
 A release without an installer is ignored by the updater. Start the Release workflow by hand with the tag to build and attach the files again.
 
-Pull requests opened by GitHub Actions do not start other workflows. Close and reopen the release pull request to run the checks on it. All checks run again before files are attached.
+GitHub does not run the checks on pull requests opened by GitHub Actions without an approval. Approve them in the pull request, or start them with `gh workflow run CI --ref release-please--branches--main--components--glint`. All checks run again before files are attached.
 
 ## Before going public
 
