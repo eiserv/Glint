@@ -31,6 +31,9 @@ jobs:
       - name: Rest without waking up
         shell: pwsh
         run: cargo test -p glint --test rest --locked -- --ignored
+      - name: Keep awake without clicking on other windows
+        shell: pwsh
+        run: cargo test -p glint --test awake --locked -- --ignored
 
   package:
     name: Package

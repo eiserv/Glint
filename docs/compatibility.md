@@ -37,6 +37,18 @@ Extended support is off by default. Asking through UI Automation makes some brow
 
 The automatic color looks at 12 by 12 pixels next to the caret to decide whether the text field is light or dark. Only this one answer is kept.
 
+## Keep awake
+
+| Situation | Behavior |
+| --- | --- |
+| Games, full screen videos and presentations | The computer stays awake, but there is no input |
+| Open menus, dragging, a held button or modifier key | This round is skipped |
+| Locked computer, battery saver | The mode pauses |
+| An application running as administrator is in the foreground | Windows rejects the input, only the computer stays awake |
+| Another window covers the pad | The pointer moves, but there is no click |
+
+A click can close popups that react to clicks anywhere, without triggering anything in them.
+
 ## Settings window
 
 Keyboard operation, visible focus and the high contrast colors of Windows are supported. Screen readers cannot read the window yet because it does not implement a UI Automation provider.

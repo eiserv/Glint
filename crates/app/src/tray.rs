@@ -15,6 +15,7 @@ pub const MESSAGE: u32 = WM_APP + 100;
 pub enum Command {
     Settings,
     Pause,
+    Awake,
     Profile(usize),
     Exit,
 }
@@ -40,7 +41,7 @@ impl Tray {
     }
 
     /// Adds the icon or updates it.
-    pub fn show(&mut self, paused: bool) {
+    pub fn show(&mut self, paused: bool, awake: bool) {
         unsafe {
             let size = GetSystemMetrics(SM_CXSMICON).clamp(16, 64) as u32;
             let Some(icon) = cursors::icon_from_image(&app_icon(size, paused)) else { return };
@@ -48,7 +49,12 @@ impl Tray {
             data.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
             data.uCallbackMessage = MESSAGE;
             data.hIcon = icon;
-            let tip = wide(if paused { "Glint (paused)" } else { "Glint" });
+            let tip = wide(match (paused, awake) {
+                (false, false) => "Glint",
+                (true, false) => "Glint (paused)",
+                (false, true) => "Glint (keeping awake)",
+                (true, true) => "Glint (paused, keeping awake)",
+            });
             data.szTip[..tip.len()].copy_from_slice(&tip);
             if !Shell_NotifyIconW(NIM_MODIFY, &data).as_bool() {
                 let _ = Shell_NotifyIconW(NIM_ADD, &data);
@@ -80,6 +86,8 @@ impl Tray {
             let checked = if paused { MF_CHECKED } else { MF_UNCHECKED };
             let _ = AppendMenuW(menu, MF_STRING, 1, w!("Settings"));
             let _ = AppendMenuW(menu, MF_STRING | checked, 2, w!("Pause effects"));
+            let checked = if config.general.awake.enabled { MF_CHECKED } else { MF_UNCHECKED };
+            let _ = AppendMenuW(menu, MF_STRING | checked, 4, w!("Keep awake"));
             let _ = AppendMenuW(menu, MF_POPUP, profiles.0 as usize, w!("Profile"));
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
             let _ = AppendMenuW(menu, MF_STRING, 3, w!("Exit"));
@@ -97,6 +105,7 @@ impl Tray {
                 1 => Some(Command::Settings),
                 2 => Some(Command::Pause),
                 3 => Some(Command::Exit),
+                4 => Some(Command::Awake),
                 i if i >= FIRST_PROFILE => Some(Command::Profile(i - FIRST_PROFILE)),
                 _ => None,
             }

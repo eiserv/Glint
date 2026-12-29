@@ -2,6 +2,7 @@
 //! The background process. It shows the cursors of the active profile, draws the blur behind the
 //! native pointer and lives in the notification area.
 
+mod awake;
 mod caret;
 mod engine;
 mod environment;

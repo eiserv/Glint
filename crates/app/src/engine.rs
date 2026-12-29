@@ -1,11 +1,12 @@
 //! The main thread: a hidden window that owns the tray icon, the shortcut and all decisions about
 //! which profile applies and whether effects are paused.
 
+use crate::awake::KeepAwake;
 use crate::environment::{is_elevated, should_save_power, Foreground};
 use crate::shared::{Shared, State};
 use crate::tray::{self, Command, Tray};
 use crate::{caret, pointer};
-use glint_core::config::{AppAction, Config, Hotkey, Profile, Rgb};
+use glint_core::config::{AppAction, Config, Hotkey, PowerSaving, Profile, Rgb};
 use glint_platform::cursors::{self, SystemCursors};
 use glint_platform::store::Store;
 use glint_platform::{ipc, theme};
@@ -39,6 +40,7 @@ const UPDATE_DELAY: Duration = Duration::from_secs(5 * 60);
 const HOTKEY_ID: i32 = 1;
 const RECHECK_TIMER: usize = 1;
 const RELOAD_TIMER: usize = 2;
+const AWAKE_TIMER: usize = 3;
 
 /// Everything that decides how the replaced cursors look.
 #[derive(Clone, PartialEq)]
@@ -62,6 +64,9 @@ struct Engine {
     paused_by_user: bool,
     hotkey: Option<Hotkey>,
     tray: Tray,
+    awake: KeepAwake,
+    /// The lock screen is shown.
+    locked: bool,
     taskbar_created: u32,
     started: Instant,
     last_update_check: SystemTime,
@@ -126,13 +131,15 @@ pub fn run(background: bool) -> Result<()> {
             paused_by_user: false,
             hotkey: None,
             tray: Tray::new(window),
+            awake: KeepAwake::new(window, AWAKE_TIMER),
+            locked: false,
             taskbar_created: RegisterWindowMessageW(w!("TaskbarCreated")),
             started: Instant::now(),
             last_update_check,
         };
         ENGINE.set(Some(engine));
         with(|e| {
-            e.tray.show(false);
+            e.show_tray();
             e.update();
         });
 
@@ -200,6 +207,8 @@ impl Engine {
         let automatic = rule == Some(AppAction::Pause)
             || self.foreground.should_pause(&general)
             || general.respect_reduced_motion && !theme::animations_enabled();
+        let battery_low = should_save_power(PowerSaving::BatterySaver);
+        self.awake.update(&general.awake, !self.locked && !battery_low);
         let accent = theme::accent();
         self.apply_cursors(&profile, accent);
         self.register_hotkey(general.hotkey);
@@ -284,8 +293,30 @@ impl Engine {
 
     fn toggle_pause(&mut self) {
         self.paused_by_user = !self.paused_by_user;
-        self.tray.show(self.paused_by_user);
+        self.show_tray();
         self.update();
+    }
+
+    fn toggle_awake(&mut self) {
+        self.config.general.awake.enabled ^= true;
+        self.save_config();
+    }
+
+    fn show_tray(&mut self) {
+        self.tray.show(self.paused_by_user, self.config.general.awake.enabled);
+    }
+
+    /// Applies and stores a change that was made in the tray menu.
+    fn save_config(&mut self) {
+        let _ = self.store.save(&self.config);
+        self.show_tray();
+        self.update();
+        unsafe {
+            // An open settings window shows the change as well.
+            if let Ok(settings) = FindWindowW(ipc::SETTINGS_CLASS, None) {
+                let _ = PostMessageW(Some(settings), ipc::RELOAD, WPARAM(0), LPARAM(0));
+            }
+        }
     }
 
     /// Reads the configuration again. `force` also replaces cursors that did not change.
@@ -294,24 +325,19 @@ impl Engine {
         if force {
             self.applied = None;
         }
+        self.show_tray();
         self.update();
     }
 
     fn select_profile(&mut self, index: usize) {
         if let Some(profile) = self.config.profiles.get(index) {
             self.config.active_profile = profile.name.clone();
-            let _ = self.store.save(&self.config);
-            self.update();
-            unsafe {
-                // An open settings window shows the active profile as well.
-                if let Ok(settings) = FindWindowW(ipc::SETTINGS_CLASS, None) {
-                    let _ = PostMessageW(Some(settings), ipc::RELOAD, WPARAM(0), LPARAM(0));
-                }
-            }
+            self.save_config();
         }
     }
 
     fn shut_down(&mut self) {
+        self.awake.stop();
         self.cursors.restore();
         self.tray.remove();
     }
@@ -344,6 +370,7 @@ fn show_menu() {
     match menu.menu(&config, paused) {
         Some(Command::Settings) => open_settings(),
         Some(Command::Pause) => ignore(with(Engine::toggle_pause)),
+        Some(Command::Awake) => ignore(with(Engine::toggle_awake)),
         Some(Command::Profile(i)) => ignore(with(|e| e.select_profile(i))),
         Some(Command::Exit) => ignore(unsafe { DestroyWindow(window) }),
         None => {}
@@ -379,6 +406,7 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
             e.applied = None;
             e.update();
         })),
+        WM_TIMER if w.0 == AWAKE_TIMER => ignore(with(|e| e.awake.tick())),
         WM_TIMER if w.0 == RELOAD_TIMER => {
             let _ = KillTimer(Some(window), RELOAD_TIMER);
             ignore(with(|e| e.reload(true)));
@@ -388,7 +416,12 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
         WM_SETTINGCHANGE | WM_DISPLAYCHANGE | WM_THEMECHANGED | WM_DWMCOLORIZATIONCOLORCHANGED => {
             SetTimer(Some(window), RELOAD_TIMER, 400, None);
         }
+        WM_WTSSESSION_CHANGE if w.0 as u32 == WTS_SESSION_LOCK => ignore(with(|e| {
+            e.locked = true;
+            e.update();
+        })),
         WM_WTSSESSION_CHANGE if w.0 as u32 == WTS_SESSION_UNLOCK => {
+            with(|e| e.locked = false);
             SetTimer(Some(window), RELOAD_TIMER, 400, None);
         }
         WM_POWERBROADCAST => {
@@ -406,7 +439,7 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
         _ => {
             if with(|e| message == e.taskbar_created).unwrap_or(false) {
                 // Explorer restarted and lost all icons.
-                ignore(with(|e| e.tray.show(e.paused_by_user)));
+                ignore(with(Engine::show_tray));
             }
             return DefWindowProcW(window, message, w, l);
         }

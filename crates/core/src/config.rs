@@ -350,6 +350,26 @@ impl Hotkey {
     pub const WIN: u32 = 8;
 }
 
+/// Keeps the computer awake and the user present while nobody is there.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Awake {
+    pub enabled: bool,
+    /// Seconds without input before the first action.
+    pub after_s: u32,
+    /// Seconds between two actions.
+    pub interval_s: u32,
+    pub move_pointer: bool,
+    /// Clicks on a window of Glint itself, never on anything else.
+    pub click: bool,
+}
+
+impl Default for Awake {
+    fn default() -> Self {
+        Self { enabled: false, after_s: 120, interval_s: 60, move_pointer: true, click: false }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct General {
@@ -365,6 +385,7 @@ pub struct General {
     pub hide_from_capture: bool,
     /// Install new releases from GitHub in the background.
     pub auto_update: bool,
+    pub awake: Awake,
 }
 
 impl Default for General {
@@ -379,6 +400,7 @@ impl Default for General {
             respect_reduced_motion: true,
             hide_from_capture: false,
             auto_update: true,
+            awake: Awake::default(),
         }
     }
 }
@@ -445,6 +467,9 @@ impl Config {
         if self.general.max_fps != 0 {
             self.general.max_fps = self.general.max_fps.clamp(24, 1000);
         }
+        let awake = &mut self.general.awake;
+        awake.after_s = awake.after_s.clamp(30, 1800);
+        awake.interval_s = awake.interval_s.clamp(10, 600);
         // A hotkey without a modifier would swallow ordinary typing.
         if self.general.hotkey.is_some_and(|h| h.modifiers & 0xF == 0 || h.key == 0 || h.key > 0xFE) {
             self.general.hotkey = None;
@@ -551,13 +576,14 @@ mod tests {
     #[test]
     fn bounds_hostile_values() {
         let text = r#"{"active_profile":"x","profiles":[{"name":"","size":900,"motion":{"length":1e30}},{"name":"Profile"}],
-            "general":{"max_fps":3,"hotkey":{"modifiers":0,"key":65}}}"#;
+            "general":{"max_fps":3,"awake":{"enabled":true,"after_s":0,"interval_s":0},"hotkey":{"modifiers":0,"key":65}}}"#;
         let config = Config::parse(text).unwrap();
         assert_eq!(config.active().size, 4.0);
         assert_eq!(config.active().motion.length, 1200.0);
         assert_eq!(config.profiles[1].name, "Profile 2");
         assert_eq!(config.general.max_fps, 24);
         assert_eq!(config.general.hotkey, None);
+        assert_eq!((config.general.awake.after_s, config.general.awake.interval_s), (30, 10));
         assert!(Config::parse(r#"{"version":99}"#).is_err());
     }
 
