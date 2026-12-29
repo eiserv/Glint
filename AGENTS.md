@@ -17,6 +17,7 @@ Run from the repository root on Windows. Requires Rust (stable) and the Visual S
 | `cargo test -p glint --test recovery -- --ignored --test-threads 1` | Starts the real engine, quits and kills it, checks that the Windows cursors return |
 | `cargo test -p glint --test rest -- --ignored` | Starts the real engine and checks that nothing wakes it at rest |
 | `cargo test -p glint --test awake -- --ignored` | Starts the real engine and checks that keep awake never clicks on another window |
+| `cargo test -p glint --test games -- --ignored` | Starts the real engine next to a full screen window that acts like a game, and checks when the effects pause |
 | `./scripts/test-install.ps1` | Installs, updates and removes the package from `dist` |
 | `./scripts/test-update.ps1` | Lets an installed copy update itself from a local server. Both scripts refuse to run while Glint is installed, CI runs them on every push |
 | `python scripts/readme-images.py` | Recreates the framed pictures of the README |
@@ -54,7 +55,7 @@ Run from the repository root on Windows. Requires Rust (stable) and the Visual S
 | When keep awake acts, and its safe click | `crates/core/src/awake.rs`, `crates/app/src/awake.rs` |
 | Finding the caret of other applications | `crates/app/src/caret.rs` |
 | Restoring cursors after a crash | `crates/app/src/guard.rs` |
-| Game, full screen, elevation and power detection | `crates/app/src/environment.rs` |
+| Game, full screen, elevation and power detection | `crates/app/src/environment.rs`, the decision to pause in `General::pauses` of `config.rs` |
 | UI toolkit, pages, live preview | `crates/settings/src/ui.rs`, `pages.rs`, `preview.rs` |
 | Installer and uninstaller | `crates/setup/src/main.rs` |
 | Updates from GitHub | `crates/setup/src/update.rs`, started by `search_update` in `crates/app/src/engine.rs` |

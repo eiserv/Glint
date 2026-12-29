@@ -217,8 +217,8 @@ impl KeepAwake {
 /// Whether nothing is going on that input could disturb: no game, video or presentation, no open
 /// menu, no window or file being dragged and no key or button held down.
 fn is_calm() -> bool {
-    let foreground = Foreground::detect();
-    if foreground.game || foreground.fullscreen {
+    let screen = Foreground::detect().screen;
+    if screen.game || screen.fullscreen {
         return false;
     }
     unsafe {

@@ -47,7 +47,7 @@ fn a_resting_pointer_needs_no_processor_time() {
     let home = std::env::temp_dir().join(format!("glint-rest-{}", std::process::id()));
     // Windows Server turns animations off, which would pause the effects and make the test pointless.
     std::fs::create_dir_all(&home).unwrap();
-    let config = r#"{"general":{"respect_reduced_motion":false,"pause_in_games":false}}"#;
+    let config = r#"{"general":{"respect_reduced_motion":false,"games":"never"}}"#;
     std::fs::write(home.join("config.json"), config).unwrap();
     let mut engine = Command::new(env!("CARGO_BIN_EXE_glint"))
         .arg("--background")

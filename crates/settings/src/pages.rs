@@ -656,7 +656,7 @@ impl App {
         self.ui.section("Applications");
         let row = self.ui.row(
             "Add application",
-            "Uses another profile or pauses all effects while the application is in the foreground.",
+            "Uses another profile, pauses all effects or keeps them in games and full screen while the application is in the foreground.",
         );
         let mut items = self.apps.clone();
         items.push("Browse...".into());
@@ -672,7 +672,7 @@ impl App {
             }
         }
         let names: Vec<_> = self.config.profiles.iter().map(|p| p.name.clone()).collect();
-        let mut actions = vec!["Pause effects".to_string()];
+        let mut actions = vec!["Pause effects".to_string(), "Always show effects".to_string()];
         actions.extend(names.iter().map(|n| format!("Profile: {n}")));
         let mut remove = None;
         for (i, rule) in self.config.app_rules.iter_mut().enumerate() {
@@ -682,15 +682,19 @@ impl App {
             }
             let selected = match &rule.action {
                 AppAction::Pause => 0,
-                AppAction::Profile(name) => names.iter().position(|n| n == name).map_or(0, |i| i + 1),
+                AppAction::Show => 1,
+                AppAction::Profile(name) => names.iter().position(|n| n == name).map_or(0, |i| i + 2),
             };
             let r = row.right_box(200.0, 32.0);
             let r = Rect::new(r.x - 40.0, r.y, r.w, r.h);
             if let Some(i) =
                 self.ui.dropdown(id(("rule", &rule.exe)), r, &actions[selected], &actions, Some(selected))
             {
-                rule.action =
-                    if i == 0 { AppAction::Pause } else { AppAction::Profile(names[i - 1].clone()) };
+                rule.action = match i {
+                    0 => AppAction::Pause,
+                    1 => AppAction::Show,
+                    _ => AppAction::Profile(names[i - 2].clone()),
+                };
                 c = true;
             }
         }
@@ -763,14 +767,20 @@ impl App {
         );
 
         ui.section("Pause automatically");
-        c |= ui.toggle(
+        const GAMES: [GamePause; 3] = [GamePause::PointerHidden, GamePause::Always, GamePause::Never];
+        let mut i = GAMES.iter().position(|p| *p == g.games).unwrap_or(0);
+        if ui.choice(
             "In games",
-            "Detects exclusive full screen and full screen windows that hide or confine the pointer.",
-            &mut g.pause_in_games,
-        );
+            "Strategy and building games are played with the pointer and keep the effects. Games that hide it to look around pause them, which lets Windows show those games without a detour.",
+            &["If pointer is hidden", "Always", "Never"],
+            &mut i,
+        ) {
+            g.games = GAMES[i];
+            c = true;
+        }
         c |= ui.toggle(
-            "In all full screen applications",
-            "Includes videos and presentations.",
+            "In other full screen applications",
+            "Includes videos and presentations. A full screen game that neither confines nor hides the pointer counts as well, add it under Profiles to keep its effects.",
             &mut g.pause_in_fullscreen,
         );
         c |= ui.toggle(

@@ -34,6 +34,9 @@ jobs:
       - name: Keep awake without clicking on other windows
         shell: pwsh
         run: cargo test -p glint --test awake --locked -- --ignored
+      - name: Keep the effects in games with a pointer
+        shell: pwsh
+        run: cargo test -p glint --test games --locked -- --ignored
 
   package:
     name: Package

@@ -55,6 +55,8 @@ The blur is an integral over the path, so its density does not depend on the fra
 
 **Accessibility events for the caret.** They are delivered into the process of Glint and need no code in other applications. The front of the smear is attached to the caret of the application, which is already at its destination, so typing is never delayed.
 
+**Games pause the effects only without a pointer.** Without a topmost window in the way, Windows can hand the pictures of a game directly to the display. A game that hides the pointer shows no effects anyway, so it gets this advantage. While a game is in the foreground, the main thread looks at it every two seconds, because nothing announces that a pointer appears or disappears.
+
 **A click that cannot hit anything.** Keep awake uses `SetThreadExecutionState` for the computer and the display. Chat applications look at the time of the last input instead, so it also moves the pointer 12 pixels and back, and clicks if that is turned on. No rule could tell a harmless place on the screen from a dangerous one, so Glint brings its own: a tiny, practically invisible window below the pointer. The click only happens if
 
 1. nobody used the mouse or keyboard since the pointer went there,
