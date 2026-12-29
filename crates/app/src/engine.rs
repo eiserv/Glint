@@ -223,6 +223,13 @@ impl Engine {
         }
     }
 
+    /// Looks at the foreground window again. Without a change the other threads stay asleep.
+    fn check(&mut self) {
+        if Foreground::detect() != self.foreground {
+            self.update();
+        }
+    }
+
     /// Starts the updater once a day. This runs along with changes of the foreground window, so it
     /// needs no timer that would wake up an idle computer.
     fn search_update(&mut self) {
@@ -357,11 +364,8 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
         }
         ipc::QUIT | WM_CLOSE => ignore(DestroyWindow(window)),
         WM_HOTKEY => ignore(with(Engine::toggle_pause)),
-        CHECK => ignore(with(|e| {
-            if Foreground::detect() != e.foreground {
-                e.update();
-            }
-        })),
+        CHECK => ignore(with(Engine::check)),
+        WM_TIMER if w.0 == RECHECK_TIMER => ignore(with(Engine::check)),
         DISPLAY_DPI => ignore(with(|e| {
             if e.dpi != w.0 as u32 {
                 e.dpi = w.0 as u32;
@@ -373,7 +377,6 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
             e.applied = None;
             e.update();
         })),
-        WM_TIMER if w.0 == RECHECK_TIMER => ignore(with(Engine::update)),
         WM_TIMER if w.0 == RELOAD_TIMER => {
             let _ = KillTimer(Some(window), RELOAD_TIMER);
             ignore(with(|e| e.reload(true)));
