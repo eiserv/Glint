@@ -79,6 +79,7 @@ fn tint(
     options: &[(Tint, &str)],
     value: &mut Tint,
     color: &mut Rgb,
+    color_end: Option<&mut Rgb>,
 ) -> bool {
     let row = ui.row(label, help);
     let names: Vec<_> = options.iter().map(|(_, n)| n.to_string()).collect();
@@ -89,11 +90,43 @@ fn tint(
         *value = options[i].0;
         changed = true;
     }
-    if *value == Tint::Custom {
-        let swatch = Rect::new(r.x - 48.0, r.y, 40.0, r.h);
-        changed |= ui.color(id(("color", label)), swatch, color);
+    let swatch = |i: f32| Rect::new(r.x - 48.0 * i, r.y, 40.0, r.h);
+    match (*value, color_end) {
+        (Tint::Gradient, Some(end)) => {
+            changed |= ui.color(id(("color", label)), swatch(2.0), color);
+            changed |= ui.color(id(("end color", label)), swatch(1.0), end);
+        }
+        (Tint::Custom, _) => changed |= ui.color(id(("color", label)), swatch(1.0), color),
+        _ => {}
     }
     changed
+}
+
+/// A row that records a global shortcut.
+fn shortcut(ui: &mut Ui, label: &str, help: &str, value: &mut Option<Hotkey>) -> bool {
+    let row = ui.row(label, help);
+    let text = value.map_or("None".into(), |h| {
+        let parts =
+            [(Hotkey::CTRL, "Ctrl"), (Hotkey::ALT, "Alt"), (Hotkey::SHIFT, "Shift"), (Hotkey::WIN, "Win")];
+        let mut names: Vec<_> =
+            parts.iter().filter(|(m, _)| h.modifiers & m != 0).map(|(_, n)| n.to_string()).collect();
+        names.push(dialogs::key_name(h.key));
+        names.join(" + ")
+    });
+    let r = row.right_box(200.0, 32.0);
+    let before = *value;
+    if let Some(key) = ui.key_field(id(("shortcut", label)), r, &text) {
+        let modifiers = dialogs::held_modifiers();
+        // A lone key would no longer reach any other application.
+        if modifiers & !Hotkey::SHIFT != 0 {
+            *value = Some(Hotkey { modifiers, key: key.0 as u32 });
+        }
+    }
+    let clear = Rect::new(r.x - 40.0, r.y, 32.0, 32.0);
+    if value.is_some() && ui.icon_button(id(("clear shortcut", label)), clear, icon::DELETE) {
+        *value = None;
+    }
+    *value != before
 }
 
 const EFFECT_TINTS: [(Tint, &str); 2] = [(Tint::Accent, "Accent color"), (Tint::Custom, "Custom")];
@@ -228,8 +261,8 @@ impl App {
             return c;
         }
         let mut i = BlurStyle::ALL.iter().position(|s| *s == m.style).unwrap_or(0);
-        if ui.segmented("Style", "Silk is the smoothest: a trail that gets softer and fainter. Shutter smears the sharp cursor like a camera. Comet is a slim tail of light. Frame blend shows previous frames, as known from game clients. Echo leaves separate copies.",
-            &["Silk", "Shutter", "Comet", "Frame blend", "Echo"], &mut i) {
+        if ui.choice("Style", "Silk is the smoothest: a trail that gets softer and fainter. Shutter smears the sharp cursor like a camera. Comet is a slim tail of light. Ink draws a pen stroke that gets finer with speed. Mist spreads and dissolves. Frame blend shows previous frames, as known from game clients. Echo leaves separate copies.",
+            &["Silk", "Shutter", "Comet", "Ink", "Mist", "Frame blend", "Echo"], &mut i) {
             m.style = BlurStyle::ALL[i];
             c = true;
         }
@@ -259,10 +292,16 @@ impl App {
         c |= tint(
             ui,
             "Color",
-            "Cursor colors look like a real motion blur. A single color turns the blur into a light trail.",
-            &[(Tint::Cursor, "Cursor"), (Tint::Accent, "Accent color"), (Tint::Custom, "Custom")],
+            "Cursor colors look like a real motion blur. A single color or a gradient turns the blur into a light trail.",
+            &[
+                (Tint::Cursor, "Cursor"),
+                (Tint::Accent, "Accent color"),
+                (Tint::Custom, "Custom"),
+                (Tint::Gradient, "Gradient"),
+            ],
             &mut m.tint,
             &mut m.color,
+            Some(&mut m.color_end),
         );
 
         ui.section("Animation");
@@ -503,6 +542,7 @@ impl App {
             &[(Tint::Cursor, "Automatic"), (Tint::Accent, "Accent color"), (Tint::Custom, "Custom")],
             &mut t.tint,
             &mut t.color,
+            None,
         );
         c |= ui.toggle(
             "Animate while typing",
@@ -531,10 +571,24 @@ impl App {
                 &mut e.shake_sensitivity,
             );
         }
-        c |= ui.toggle("Click rings", "Shows a short ring at every click.", &mut e.click);
+        c |= ui.toggle("Click animation", "Shows a short animation at every click.", &mut e.click);
         if e.click {
-            c |= ui.slider("Ring size", "", &mut e.click_size, 8.0..=80.0, 1.0, |v| format!("{v:.0} px"));
-            c |= tint(ui, "Ring color", "", &EFFECT_TINTS, &mut e.click_tint, &mut e.click_color);
+            let mut i = ClickStyle::ALL.iter().position(|s| *s == e.click_style).unwrap_or(0);
+            if ui.segmented("Click style", "", &["Ring", "Ripple", "Burst"], &mut i) {
+                e.click_style = ClickStyle::ALL[i];
+                c = true;
+            }
+            c |= ui.slider("Click size", "", &mut e.click_size, 8.0..=80.0, 1.0, |v| format!("{v:.0} px"));
+            c |= tint(ui, "Click color", "", &EFFECT_TINTS, &mut e.click_tint, &mut e.click_color, None);
+        }
+        c |= ui.toggle(
+            "Sparks",
+            "Small lights fall off the pointer while it moves quickly. They pause in power saving mode.",
+            &mut e.sparks,
+        );
+        if e.sparks {
+            c |= ui.percent("Amount of sparks", "", &mut e.sparks_amount);
+            c |= tint(ui, "Spark color", "", &EFFECT_TINTS, &mut e.sparks_tint, &mut e.sparks_color, None);
         }
         c |= ui.toggle(
             "Glow",
@@ -544,7 +598,7 @@ impl App {
         if e.glow {
             c |= ui.slider("Glow size", "", &mut e.glow_size, 12.0..=120.0, 1.0, |v| format!("{v:.0} px"));
             c |= ui.percent("Glow strength", "", &mut e.glow_strength);
-            c |= tint(ui, "Glow color", "", &EFFECT_TINTS, &mut e.glow_tint, &mut e.glow_color);
+            c |= tint(ui, "Glow color", "", &EFFECT_TINTS, &mut e.glow_tint, &mut e.glow_color, None);
         }
         c
     }
@@ -688,37 +742,18 @@ impl App {
             autostart::set(engine_path().filter(|_| self.autostart).as_deref());
             self.autostart = autostart::is_enabled();
         }
-        let row = ui.row(
+        c |= shortcut(
+            ui,
             "Pause shortcut",
             "Turns all effects off and on again from anywhere. Your cursor design stays.",
+            &mut g.hotkey,
         );
-        let text = g.hotkey.map_or("None".into(), |h| {
-            let parts = [
-                (Hotkey::CTRL, "Ctrl"),
-                (Hotkey::ALT, "Alt"),
-                (Hotkey::SHIFT, "Shift"),
-                (Hotkey::WIN, "Win"),
-            ];
-            let mut names: Vec<_> =
-                parts.iter().filter(|(m, _)| h.modifiers & m != 0).map(|(_, n)| n.to_string()).collect();
-            names.push(dialogs::key_name(h.key));
-            names.join(" + ")
-        });
-        let r = row.right_box(200.0, 32.0);
-        if let Some(key) = ui.key_field(id("hotkey"), r, &text) {
-            let modifiers = dialogs::held_modifiers();
-            // A lone key would no longer reach any other application.
-            if modifiers & !Hotkey::SHIFT != 0 {
-                g.hotkey = Some(Hotkey { modifiers, key: key.0 as u32 });
-                c = true;
-            }
-        }
-        if g.hotkey.is_some()
-            && ui.icon_button(id("clear hotkey"), Rect::new(r.x - 40.0, r.y, 32.0, 32.0), icon::DELETE)
-        {
-            g.hotkey = None;
-            c = true;
-        }
+        c |= shortcut(
+            ui,
+            "Find pointer shortcut",
+            "Lets rings close in on the pointer, even if it is hidden after typing.",
+            &mut g.find_hotkey,
+        );
 
         ui.section("Pause automatically");
         c |= ui.toggle(
@@ -792,7 +827,7 @@ impl App {
         let mut i = POWER.iter().position(|p| *p == g.power_saving).unwrap_or(1);
         if ui.choice(
             "Power saving",
-            "Limits effects to 60 fps and turns off the glow.",
+            "Limits effects to 60 fps and turns off glow and sparks.",
             &["Never", "With battery saver", "On battery"],
             &mut i,
         ) {

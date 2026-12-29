@@ -183,8 +183,8 @@ impl Preview {
         let mut scene = self.pointer.scene(sprite, self.large.as_ref());
         if scene.cursor.is_none() {
             // On the desktop this is the native cursor on top of the overlay.
-            scene.cursor =
-                sprite.map(|s| (s, Stamp { x: at.0, y: at.1, scale: 1.0, weight: 1.0, soft: 0.0 }));
+            scene.cursor = sprite
+                .map(|s| (s, Stamp { x: at.0, y: at.1, scale: 1.0, weight: 1.0, ..Default::default() }));
         }
         present(&mut self.renderer, &self.target, gfx, &scene, area)
     }

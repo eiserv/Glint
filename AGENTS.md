@@ -25,6 +25,7 @@ Run from the repository root on Windows. Requires Rust (stable) and the Visual S
 | `cargo run --release -p glint --example drive -- 5` | CPU and memory of the running engine while the pointer moves by itself |
 | `cargo run --release -p glint --example typing` | Pointer flicker and caret events while typing into a test field |
 | `cargo run -p glint-render --example gallery -- <file.png>` | Picture of all blur styles |
+| `cargo run -p glint-render --example effects -- <file.png>` | Film strip of the click animations, sparks, a gradient and the find effect |
 | `cargo run -p glint-render --example caret -- <file.png>` | Film strip of the caret smear |
 | `cargo run -p glint-core --example assets` | Regenerates the icon and the design overview in `assets` |
 

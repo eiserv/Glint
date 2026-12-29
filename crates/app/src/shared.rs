@@ -37,6 +37,7 @@ pub struct Shared {
     state: Mutex<Arc<State>>,
     version: AtomicU64,
     carets: Mutex<Vec<CaretEvent>>,
+    find: AtomicBool,
     quit: AtomicBool,
     wake: HANDLE,
     changed: HANDLE,
@@ -56,6 +57,7 @@ impl Shared {
             state: Mutex::new(Arc::new(state)),
             version: AtomicU64::new(1),
             carets: Mutex::default(),
+            find: AtomicBool::new(false),
             quit: AtomicBool::new(false),
             wake: unsafe { CreateEventW(None, false, false, None)? },
             changed: unsafe { CreateEventW(None, false, false, None)? },
@@ -104,6 +106,16 @@ impl Shared {
 
     pub fn take_carets(&self) -> Vec<CaretEvent> {
         std::mem::take(&mut lock(&self.carets))
+    }
+
+    /// Asks for the effect that shows where the pointer is.
+    pub fn find_pointer(&self) {
+        self.find.store(true, Ordering::Release);
+        self.wake();
+    }
+
+    pub fn take_find(&self) -> bool {
+        self.find.swap(false, Ordering::AcqRel)
     }
 
     pub fn quit(&self) {

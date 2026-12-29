@@ -14,7 +14,7 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
 
 /// Shapes per scene. More are ignored.
-pub const MAX_SHAPES: usize = 64;
+pub const MAX_SHAPES: usize = 256;
 
 macro_rules! shader {
     ($name:literal) => {
@@ -265,6 +265,10 @@ impl Shape {
     pub fn glow(center: (f32, f32), radius: f32, color: [f32; 4]) -> Self {
         Self { center, kind: 1.0, radius, thickness: 0.0, color }
     }
+
+    pub fn spark(center: (f32, f32), radius: f32, color: [f32; 4]) -> Self {
+        Self { center, kind: 2.0, radius, thickness: 0.0, color }
+    }
 }
 
 /// The smear of the text caret. The layout is shared with the pixel shader.
@@ -344,6 +348,8 @@ pub struct Scene<'a> {
     pub opacity: f32,
     /// Replaces the cursor colors by the given amount.
     pub tint: [f32; 4],
+    /// The color at the end of the trail.
+    pub tint_end: [f32; 3],
     /// Samples the cursor without filtering.
     pub nearest: bool,
     /// Drawn below the blur.
@@ -397,6 +403,7 @@ struct Constants {
     opacity: f32,
     unused: f32,
     offset: [f32; 2],
+    tint_end: [f32; 4],
 }
 
 pub struct Renderer {
@@ -501,7 +508,7 @@ impl Renderer {
                 stamp_vs: vertex(shader!("stamp_vs"))?,
                 stamp_ps: pixel(shader!("stamp_ps"))?,
                 stamp_layout: layout(
-                    &[element(s!("STAMP"), 0), sized(s!("SOFT"), 16, DXGI_FORMAT_R32_FLOAT)],
+                    &[element(s!("STAMP"), 0), sized(s!("SOFT"), 16, DXGI_FORMAT_R32G32_FLOAT)],
                     shader!("stamp_vs"),
                 )?,
                 shape_vs: vertex(shader!("shape_vs"))?,
@@ -555,6 +562,7 @@ impl Renderer {
             tint: scene.tint,
             opacity: scene.opacity,
             offset: [offset.0 as f32, offset.1 as f32],
+            tint_end: [scene.tint_end[0], scene.tint_end[1], scene.tint_end[2], 0.0],
             ..Default::default()
         };
         let area = RECT {

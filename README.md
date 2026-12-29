@@ -20,19 +20,19 @@ Glint changes how your cursor looks, never how it works. The native pointer stay
 
 ## Features
 
-- **Motion blur** that follows the real speed and direction of the pointer
+- **Motion blur** in seven styles that follows the real speed and direction of the pointer, in the colors of the cursor, a color of your own or a gradient
 - **Kinetic text cursor** with a trail that stretches, bends and snaps back while you type
 - **Seven built-in designs**, sharp at every size, plus every cursor scheme of Windows
 - **Your own cursors** from `.cur`, `.ani`, `.inf` or zip files
 - **Profiles** per application and separate settings per cursor type
-- **Extras** when you want them: shake to find, click rings, glow
+- **Extras** when you want them: shake to find, a shortcut that points to the pointer, three click animations, sparks, glow
 - **Keep awake** on request: the computer stays on and you stay present, with clicks that can never hit another window
 - **Considerate**: pauses in games, saves power, follows your theme and updates itself
 
-## Five kinds of blur
+## Seven kinds of blur
 
 <div align="center">
-<img src="docs/images/styles.png" width="720" alt="Silk, Shutter, Comet, Frame blend and Echo">
+<img src="docs/images/styles.png" width="720" alt="Silk, Shutter, Comet, Ink, Mist, Frame blend and Echo">
 </div>
 
 ## Cursors and text

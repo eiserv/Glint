@@ -143,7 +143,7 @@ impl Pointer {
             if self.frame()? {
                 idle_since = None;
                 asleep = false;
-                // Only click rings need every report, a short click fits between two frames.
+                // Only click animations need every report, a short click fits between two frames.
                 self.listen(self.state.profile.effects.click && self.visible);
                 self.pace();
                 continue;
@@ -189,7 +189,7 @@ impl Pointer {
     /// Whether any enabled effect depends on the pointer at all.
     fn wants_pointer(&self) -> bool {
         let (p, e) = (&self.state.profile, &self.state.profile.effects);
-        p.motion.enabled || e.click || e.shake || e.glow
+        p.motion.enabled || e.click || e.shake || e.glow || e.sparks || self.effects.is_finding()
     }
 
     /// Registers for copies of mouse input, or stops them. Returns whether that was a change.
@@ -288,6 +288,9 @@ impl Pointer {
         let now = self.now();
         let dt = (now - self.last_frame).clamp(0.0005, 0.05) as f32;
         self.last_frame = now;
+        if self.shared.take_find() && !self.state.paused {
+            self.effects.find(now);
+        }
         let caret = self.caret_frame(dt)?;
         if self.state.paused || !self.wants_pointer() {
             self.effects.reset();
@@ -300,7 +303,8 @@ impl Pointer {
         // Fails on the secure desktop, where nothing may be drawn anyway.
         let known = unsafe { GetCursorInfo(&mut info) }.is_ok();
         self.visible = known && info.flags == CURSOR_SHOWING && !info.hCursor.is_invalid();
-        if !self.visible {
+        // Typing hides the pointer, which is a common reason to look for it.
+        if !self.visible && !(known && self.effects.is_finding()) {
             self.effects.reset();
             self.resize_cursor();
             self.overlay.hide(LayerId::Pointer)?;

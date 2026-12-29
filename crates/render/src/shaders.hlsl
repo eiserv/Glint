@@ -1,5 +1,5 @@
 // Pass 1 adds weighted copies of the cursor into a float target, pass 2 turns the sum into
-// premultiplied color. Shapes such as rings and the caret use a distance field.
+// premultiplied color. Shapes such as rings, sparks and the caret use a distance field.
 
 cbuffer Frame : register(b0)
 {
@@ -11,6 +11,7 @@ cbuffer Frame : register(b0)
     float opacity;
     float reserved;
     float2 padding;     // offset of the region inside of the target
+    float4 tint_end;    // rgb at the end of the trail
 };
 
 Texture2D source : register(t0);
@@ -33,9 +34,10 @@ struct StampVertex
     float2 uv : TEXCOORD0;
     nointerpolation float weight : TEXCOORD1;
     nointerpolation float soft : TEXCOORD2;
+    nointerpolation float3 color : TEXCOORD3;
 };
 
-StampVertex stamp_vs(uint id : SV_VertexID, float4 stamp : STAMP, float soft : SOFT)
+StampVertex stamp_vs(uint id : SV_VertexID, float4 stamp : STAMP, float2 extra : SOFT)
 {
     StampVertex o;
     float2 uv = corner(id);
@@ -44,14 +46,15 @@ StampVertex stamp_vs(uint id : SV_VertexID, float4 stamp : STAMP, float soft : S
     o.position = to_clip(world);
     o.uv = uv;
     o.weight = stamp.w;
-    o.soft = soft;
+    o.soft = extra.x;
+    o.color = lerp(tint.rgb, tint_end.rgb, extra.y);
     return o;
 }
 
 float4 stamp_ps(StampVertex i) : SV_Target
 {
     float4 texel = lerp(cursor.Sample(sampling, float3(i.uv, 0)), cursor.Sample(sampling, float3(i.uv, 1)), i.soft);
-    texel.rgb = lerp(texel.rgb, tint.rgb * texel.a, tint.a);
+    texel.rgb = lerp(texel.rgb, i.color * texel.a, tint.a);
     return texel * i.weight;
 }
 
@@ -84,10 +87,12 @@ float4 shape_ps(ShapeVertex i) : SV_Target
     float d = length(i.world - i.center);
     if (i.params.x < 0.5) // ring
         coverage = saturate(0.5 + i.params.z * 0.5 - abs(d - i.params.y));
-    else // glow
+    else
     {
         float t = saturate(1 - d / i.params.y);
-        coverage = t * t * (3 - 2 * t);
+        coverage = i.params.x < 1.5
+            ? t * t * (3 - 2 * t)                                    // glow
+            : saturate(t * t * 0.55 + smoothstep(0.55, 0.85, t));    // spark: a bright core with a halo
     }
     float alpha = i.color.a * coverage;
     return float4(i.color.rgb * alpha, alpha);
