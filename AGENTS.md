@@ -15,6 +15,7 @@ Run from the repository root on Windows. Requires Rust (stable) and the Visual S
 | `./build.ps1 -Package` | The checks plus optimized programs, installer and checksums in `dist` |
 | `cargo build --profile quick` | Optimized build without whole-program linking, for local iteration |
 | `cargo test -p glint --test recovery -- --ignored --test-threads 1` | Starts the real engine, quits and kills it, checks that the Windows cursors return |
+| `cargo test -p glint --test rest -- --ignored` | Starts the real engine and checks that nothing wakes it at rest |
 | `./scripts/test-install.ps1` | Installs, updates and removes the package from `dist` |
 | `./scripts/test-update.ps1` | Lets an installed copy update itself from a local server. Both scripts refuse to run while Glint is installed, CI runs them on every push |
 | `python scripts/readme-images.py` | Recreates the framed pictures of the README |

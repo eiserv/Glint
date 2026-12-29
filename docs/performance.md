@@ -11,7 +11,7 @@
 
 ## Results
 
-First version, 28 December 2026. Intel Core i9-14900K, drawing on its integrated UHD Graphics 770, Windows 11, 3360 x 1440 and 1760 x 1440 at 150 Hz and 100% scaling, default settings.
+The first two tables show the first version, 28 December 2026. What changed since then follows in "Lighter engine". Intel Core i9-14900K, drawing on its integrated UHD Graphics 770, Windows 11, 3360 x 1440 and 1760 x 1440 at 150 Hz and 100% scaling, default settings.
 
 ### Engine
 
@@ -40,6 +40,30 @@ The pointer moves with 1000 reports per second. Resting phases only count second
 | All settings at maximum, 200% scaling | 1388 us | 1749 us | 1884 |
 
 A refresh at 144 Hz lasts 6944 us.
+
+### Lighter engine
+
+29 December 2026. The frame on the same computer, `bench` as above:
+
+| Scenario | GPU before | GPU after | Copies before | Copies after |
+| --- | --- | --- | --- | --- |
+| 1500 px/s | 72 us | 42 us | 210 | 96 |
+| 6000 px/s | 150 us | 86 us | 424 | 194 |
+| 8000 px/s, 200% scaling | 633 us | 283 us | 849 | 288 |
+| All settings at maximum, 200% scaling | 1749 us | 1578 us | 1884 | 1624 |
+
+The engine on a GitHub runner with `drive`. It has no GPU, so drawing is part of the processor time and the numbers only compare with each other:
+
+| Phase | Million cycles per second before | After |
+| --- | --- | --- |
+| Moving, 800 px/s | 880 | 435 |
+| Moving, 3000 px/s | 1281 | 1086 |
+| Moving, 8000 px/s | 2044 | 2034 |
+
+- **Mouse reports**: a report cost about 50,000 cycles, even though nothing used it. They now stop while frames are drawn.
+- **Copies**: half as many show the same picture. Against one with many times the copies no pixel differs by more than 5 of 255 steps, before it was 4.
+- **Slow movement**: below 60 px/s the blur is invisible, and nothing is drawn any more.
+- **Rest**: no timers are left. The test `rest` fails when any thread of the engine uses a single cycle in three quiet seconds.
 
 ### Flicker while typing
 
