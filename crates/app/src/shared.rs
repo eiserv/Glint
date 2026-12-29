@@ -18,7 +18,7 @@ pub struct State {
     pub paused: bool,
     /// Save power by drawing less often.
     pub economical: bool,
-    /// The foreground window runs elevated, so Windows does not report its mouse input.
+    /// The foreground window has more rights than Glint, so Windows does not report its mouse input.
     pub elevated: bool,
     /// Changes whenever the system cursors were replaced.
     pub cursors: u64,

@@ -1,7 +1,7 @@
 //! The main thread: a hidden window that owns the tray icon, the shortcut and all decisions about
 //! which profile applies and whether effects are paused.
 
-use crate::environment::{should_save_power, Foreground};
+use crate::environment::{is_elevated, should_save_power, Foreground};
 use crate::shared::{Shared, State};
 use crate::tray::{self, Command, Tray};
 use crate::{caret, pointer};
@@ -58,6 +58,7 @@ struct Engine {
     generation: u64,
     dpi: u32,
     foreground: Foreground,
+    elevated: bool,
     paused_by_user: bool,
     hotkey: Option<Hotkey>,
     tray: Tray,
@@ -121,6 +122,7 @@ pub fn run(background: bool) -> Result<()> {
             generation: 0,
             dpi: windows::Win32::UI::HiDpi::GetDpiForSystem(),
             foreground: Foreground::detect(),
+            elevated: is_elevated(),
             paused_by_user: false,
             hotkey: None,
             tray: Tray::new(window),
@@ -206,7 +208,7 @@ impl Engine {
             accent,
             paused: self.paused_by_user || automatic,
             economical: should_save_power(general.power_saving),
-            elevated: self.foreground.elevated,
+            elevated: self.foreground.elevated && !self.elevated,
             cursors: self.generation,
             general,
         });
