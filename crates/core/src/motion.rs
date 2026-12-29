@@ -22,6 +22,8 @@ pub struct Stamp {
     pub weight: f32,
     /// 0 draws the sharp cursor, 1 a diffused version of it.
     pub soft: f32,
+    /// Position in a color gradient, 0 at the pointer and 1 at the end of the trail.
+    pub along: f32,
 }
 
 /// Motion settings resolved to physical pixels and seconds.
@@ -47,7 +49,9 @@ impl TrailParams {
         // Diffused copies hide the gaps between them, sharp ones have to be closer together. Both
         // values stay within 5 of 255 steps of a picture with many times the copies.
         let spacing = match motion.style {
-            BlurStyle::Silk | BlurStyle::Comet => (cursor_width / 6.0).clamp(1.0, 3.0),
+            BlurStyle::Silk | BlurStyle::Comet | BlurStyle::Ink | BlurStyle::Mist => {
+                (cursor_width / 6.0).clamp(1.0, 3.0)
+            }
             _ => (cursor_width / 12.0).clamp(1.0, 2.0),
         };
         Self {
@@ -217,6 +221,19 @@ impl Trail {
                             let weight = 3.2 * unit * at.step * at.fade.powf(1.1) / slim.max(0.2);
                             Stamp { scale: slim.max(0.06), ..at.stamp(weight, 1.0, 0.0) }
                         }
+                        BlurStyle::Ink => {
+                            // The nib presses down in slow curves and lifts in fast strokes.
+                            let pressure = 1.0 / (1.0 + at.speed / 1600.0);
+                            let nib = (0.24 + 0.62 * pressure) * at.fade.powf(0.35 * p.taper);
+                            let weight = 3.4 * unit * at.step * at.fade.powf(0.55) / nib.max(0.2);
+                            Stamp { scale: nib.max(0.06), ..at.stamp(weight, 1.0, 0.0) }
+                        }
+                        BlurStyle::Mist => {
+                            let spread = 0.8 + (1.7 - 0.9 * p.taper) * u;
+                            // The same amount of color covers more and more area.
+                            let weight = 1.9 * unit * at.step * at.fade.powf(1.1) / spread;
+                            Stamp { scale: spread, ..at.stamp(weight, 1.0, 0.0) }
+                        }
                         _ => at.stamp(1.9 * unit * at.step * at.fade.sqrt(), 0.0, p.taper * 0.4),
                     };
                     out.push(Stamp { weight: stamp.weight * at.gate, ..stamp });
@@ -241,11 +258,14 @@ struct At {
     progress: f32,
     /// Keeps slow, precise movement perfectly clean.
     gate: f32,
+    /// Pixels per second at 100% scaling.
+    speed: f32,
 }
 
 impl At {
     fn stamp(&self, weight: f32, soft: f32, taper: f32) -> Stamp {
-        Stamp { x: self.x, y: self.y, scale: 1.0 - taper * 0.85 * self.progress, weight, soft }
+        let scale = 1.0 - taper * 0.85 * self.progress;
+        Stamp { x: self.x, y: self.y, scale, weight, soft, along: self.progress }
     }
 }
 
@@ -265,7 +285,8 @@ fn frame_copies(path: &[Node], now: f64, p: &TrailParams, out: &mut Vec<Stamp>) 
         }
         let alpha = 0.6 * p.intensity * (-3.0 * age.max(0.0)).exp() * (1.0 - age.max(0.0));
         let gate = smoothstep(60.0, 420.0, w[1].speed / p.scale);
-        out.push(Stamp { x: w[1].x, y: w[1].y, scale: 1.0, weight: opaque(alpha) * gate, soft: 0.0 });
+        let weight = opaque(alpha) * gate;
+        out.push(Stamp { x: w[1].x, y: w[1].y, scale: 1.0, weight, soft: 0.0, along: age.max(0.0) });
     }
 }
 
@@ -295,13 +316,13 @@ fn walk(path: &[Node], now: f64, p: &TrailParams, spacing: f32, mut visit: impl 
             if travelled > p.length || age >= 1.0 {
                 return;
             }
-            let speed = a.speed + (b.speed - a.speed) * t;
-            let gate = smoothstep(60.0, 420.0, speed / p.scale);
+            let speed = (a.speed + (b.speed - a.speed) * t) / p.scale;
+            let gate = smoothstep(60.0, 420.0, speed);
             if gate <= 0.0 {
                 continue;
             }
             let fade = (1.0 - age) * (1.0 - travelled / p.length);
-            if !visit(At { x: at.0, y: at.1, step: ds, travelled, fade, progress: 1.0 - fade, gate }) {
+            if !visit(At { x: at.0, y: at.1, step: ds, travelled, fade, progress: 1.0 - fade, gate, speed }) {
                 return;
             }
         }
@@ -434,6 +455,19 @@ mod tests {
         let mut at = |antialiasing| total(&Motion { antialiasing, ..Default::default() }, &mut trail, now).0;
         let (low, high) = (at(Antialiasing::Off), at(Antialiasing::High));
         assert!((low / high - 1.0).abs() < 0.05, "{low} vs {high}");
+    }
+
+    #[test]
+    fn ink_is_finer_and_mist_wider_along_the_way() {
+        let scale = |style, speed, at: fn(&[Stamp]) -> f32| {
+            let motion = Motion { style, prediction: 0.0, ..Default::default() };
+            let (mut trail, now) = line(speed, 60);
+            at(&total(&motion, &mut trail, now).1)
+        };
+        let first = |s: &[Stamp]| s[0].scale;
+        let last = |s: &[Stamp]| s[s.len() - 1].scale;
+        assert!(scale(BlurStyle::Ink, 4000.0, first) < scale(BlurStyle::Ink, 700.0, first) * 0.8);
+        assert!(scale(BlurStyle::Mist, 2000.0, last) > scale(BlurStyle::Mist, 2000.0, first) * 1.5);
     }
 
     #[test]

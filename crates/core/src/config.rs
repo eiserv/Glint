@@ -28,10 +28,15 @@ pub enum BlurStyle {
     FrameBlend,
     /// Separate copies at even distances.
     Echo,
+    /// A pen stroke: broad where the pointer is slow, fine where it is fast.
+    Ink,
+    /// A soft cloud that spreads and dissolves.
+    Mist,
 }
 
 impl BlurStyle {
-    pub const ALL: [BlurStyle; 5] = [Self::Silk, Self::Shutter, Self::Comet, Self::FrameBlend, Self::Echo];
+    pub const ALL: [BlurStyle; 7] =
+        [Self::Silk, Self::Shutter, Self::Comet, Self::Ink, Self::Mist, Self::FrameBlend, Self::Echo];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -60,6 +65,24 @@ pub enum Tint {
     Cursor,
     Accent,
     Custom,
+    /// From one custom color to another along the trail. Effects without a trail use the first.
+    Gradient,
+}
+
+/// The animation of a click.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ClickStyle {
+    #[default]
+    Ring,
+    /// A soft wave with a fading center.
+    Ripple,
+    /// Small sparks that fly apart.
+    Burst,
+}
+
+impl ClickStyle {
+    pub const ALL: [ClickStyle; 3] = [Self::Ring, Self::Ripple, Self::Burst];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -91,6 +114,8 @@ pub struct Motion {
     pub prediction: f32,
     pub tint: Tint,
     pub color: Rgb,
+    /// The end of a gradient.
+    pub color_end: Rgb,
 }
 
 impl Default for Motion {
@@ -108,6 +133,7 @@ impl Default for Motion {
             prediction: 0.25,
             tint: Tint::Cursor,
             color: [96, 160, 255],
+            color_end: [190, 90, 255],
         }
     }
 }
@@ -194,6 +220,7 @@ impl Default for Caret {
 #[serde(default)]
 pub struct Effects {
     pub click: bool,
+    pub click_style: ClickStyle,
     pub click_size: f32,
     pub click_tint: Tint,
     pub click_color: Rgb,
@@ -205,12 +232,18 @@ pub struct Effects {
     pub glow_strength: f32,
     pub glow_tint: Tint,
     pub glow_color: Rgb,
+    /// Small lights that fall off a fast pointer.
+    pub sparks: bool,
+    pub sparks_amount: f32,
+    pub sparks_tint: Tint,
+    pub sparks_color: Rgb,
 }
 
 impl Default for Effects {
     fn default() -> Self {
         Self {
             click: false,
+            click_style: ClickStyle::Ring,
             click_size: 22.0,
             click_tint: Tint::Accent,
             click_color: [96, 160, 255],
@@ -222,6 +255,10 @@ impl Default for Effects {
             glow_strength: 0.35,
             glow_tint: Tint::Accent,
             glow_color: [96, 160, 255],
+            sparks: false,
+            sparks_amount: 0.5,
+            sparks_tint: Tint::Accent,
+            sparks_color: [255, 196, 92],
         }
     }
 }
@@ -318,6 +355,7 @@ impl Profile {
         clamp(&mut e.shake_sensitivity, 0.0, 1.0);
         clamp(&mut e.glow_size, 12.0, 120.0);
         clamp(&mut e.glow_strength, 0.0, 1.0);
+        clamp(&mut e.sparks_amount, 0.0, 1.0);
     }
 }
 
@@ -381,6 +419,8 @@ pub struct General {
     pub pause_in_fullscreen: bool,
     pub power_saving: PowerSaving,
     pub hotkey: Option<Hotkey>,
+    /// Shows where the pointer is.
+    pub find_hotkey: Option<Hotkey>,
     pub respect_reduced_motion: bool,
     pub hide_from_capture: bool,
     /// Install new releases from GitHub in the background.
@@ -397,6 +437,7 @@ impl Default for General {
             pause_in_fullscreen: false,
             power_saving: PowerSaving::default(),
             hotkey: Some(Hotkey { modifiers: Hotkey::CTRL | Hotkey::ALT | Hotkey::SHIFT, key: b'G' as u32 }),
+            find_hotkey: None,
             respect_reduced_motion: true,
             hide_from_capture: false,
             auto_update: true,
@@ -471,8 +512,10 @@ impl Config {
         awake.after_s = awake.after_s.clamp(30, 1800);
         awake.interval_s = awake.interval_s.clamp(10, 600);
         // A hotkey without a modifier would swallow ordinary typing.
-        if self.general.hotkey.is_some_and(|h| h.modifiers & 0xF == 0 || h.key == 0 || h.key > 0xFE) {
-            self.general.hotkey = None;
+        for hotkey in [&mut self.general.hotkey, &mut self.general.find_hotkey] {
+            if hotkey.is_some_and(|h| h.modifiers & 0xF == 0 || h.key == 0 || h.key > 0xFE) {
+                *hotkey = None;
+            }
         }
     }
 
