@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.2.0](https://github.com/eiserv/Glint/compare/v0.1.0...v0.2.0) (2026-12-29)
+
+
+### Features
+
+* add a keep awake mode with safe clicks ([46ecbf6](https://github.com/eiserv/Glint/commit/46ecbf64ea71d5cad0a62aa3cd158efe22a59139))
+* add blur styles, gradients, sparks, click styles and a pointer finder ([c92aecb](https://github.com/eiserv/Glint/commit/c92aecb7eb9fe62674f9971f8ed4ec3d45a1af2b))
+* add nine cursor designs in themed collections ([ab0c7ae](https://github.com/eiserv/Glint/commit/ab0c7aef348cff508d6102e69c2bc87823852244))
+* **designs:** add nine cursor designs in three collections ([0854b50](https://github.com/eiserv/Glint/commit/0854b5065dadd22b63ef74350a5b1a4f9c8f1766))
+* **effects:** add sparks, click styles and a shortcut that finds the pointer ([1297e71](https://github.com/eiserv/Glint/commit/1297e7134024f4dee894df3fcf477f68d729de4a))
+* **engine:** add a keep awake mode ([e498d42](https://github.com/eiserv/Glint/commit/e498d42b93052a21f2419681ea57b52a9db6c57d))
+* **motion:** add the styles Ink and Mist and color gradients ([00e793a](https://github.com/eiserv/Glint/commit/00e793a7ea933e6d6102001278665972f3737081))
+
+
+### Performance Improvements
+
+* **engine:** do not poll the pointer when Glint itself runs elevated ([4d39f18](https://github.com/eiserv/Glint/commit/4d39f18605fe1e015e46f7583a28f645c27862e0))
+* **engine:** stop mouse reports while drawing and sleep without timers ([3dad9e5](https://github.com/eiserv/Glint/commit/3dad9e53eadc876dcc798a50d8136e432990999b))
+* make the engine lighter in motion and silent at rest ([5880fb2](https://github.com/eiserv/Glint/commit/5880fb241b15d653a0e912c5cced858dfb7f3b71))
+* **motion:** draw the same trail with half the copies ([81ffd09](https://github.com/eiserv/Glint/commit/81ffd099da35a481f9f280a0e8a2775b9d9e2464))
+* **overlay:** touch only the pixels of the current frame ([e92ea9e](https://github.com/eiserv/Glint/commit/e92ea9ef1762c6b4a8011402d0c711f89fb76d2e))
+
 ## 0.1.0 (2026-12-29)
 
 
