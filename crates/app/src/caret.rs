@@ -18,7 +18,7 @@ use windows::Win32::System::Ole::{
     SafeArrayAccessData, SafeArrayDestroy, SafeArrayGetUBound, SafeArrayUnaccessData,
 };
 use windows::Win32::System::SystemInformation::GetTickCount;
-use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::System::Threading::{GetCurrentThreadId, INFINITE};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
@@ -54,6 +54,8 @@ struct Watcher {
     /// The next position belongs to another text field and must not be animated.
     jump: bool,
     frame: RECT,
+    /// The last position. Applications announce it again whenever the caret blinks.
+    last: Option<Rect>,
     /// The application announced its caret, so asking it is unnecessary.
     announced: bool,
     automation: Option<IUIAutomation>,
@@ -90,6 +92,7 @@ unsafe fn run(shared: Arc<Shared>) {
         hooks: Vec::new(),
         jump: true,
         frame: RECT::default(),
+        last: None,
         announced: false,
         automation: None,
         looked: None,
@@ -108,7 +111,7 @@ unsafe fn run(shared: Arc<Shared>) {
         }
         let polls =
             enabled && state.profile.caret.extended_support && with(|w| !w.announced).unwrap_or(false);
-        let mut timeout = u32::MAX;
+        let mut timeout = INFINITE;
         if polls {
             let mut info = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
             let _ = GetLastInputInfo(&mut info);
@@ -123,8 +126,8 @@ unsafe fn run(shared: Arc<Shared>) {
             }
             timeout = if active { POLL_ACTIVE } else { POLL_REST };
         }
-        // State changes are noticed at the next event, and the foreground hook makes sure of one.
-        MsgWaitForMultipleObjectsEx(None, timeout.min(2000), QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        let changed = [shared.changed_event()];
+        MsgWaitForMultipleObjectsEx(Some(&changed), timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
             if message.message == WM_QUIT {
                 with(|w| w.attach(false));
@@ -212,6 +215,9 @@ impl Watcher {
         let _ = unsafe { GetWindowRect(self.window, &mut frame) };
         let moved = std::mem::replace(&mut self.frame, frame) != frame;
         let jump = std::mem::take(&mut self.jump);
+        if self.last.replace(rect) == Some(rect) && !jump && !moved {
+            return;
+        }
         if jump || self.looked.is_none_or(|t| t.elapsed().as_millis() > 1500) {
             self.looked = Some(Instant::now());
             if let Some(dark) = is_dark_around(rect) {

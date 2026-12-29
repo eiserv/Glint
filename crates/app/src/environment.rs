@@ -45,6 +45,11 @@ impl Foreground {
     }
 }
 
+/// Whether Glint runs elevated, so Windows reports the input of every window.
+pub fn is_elevated() -> bool {
+    unsafe { process_info(GetCurrentProcessId()).1 }
+}
+
 unsafe fn process_info(pid: u32) -> (String, bool) {
     let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
         // Processes that refuse even this are protected or belong to the system.

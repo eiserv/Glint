@@ -267,7 +267,7 @@ fn present(
     let Some((target, bitmap)) = target else { return Ok(()) };
     gfx.flush();
     let region = Region { left: 0, top: 0, right: target.width as i32, bottom: target.height as i32 };
-    renderer.render(&gfx.gpu, &target.rtv, (0, 0), region, scene)?;
+    renderer.render(&gfx.gpu, &target.rtv, (0, 0), (target.width, target.height), region, scene)?;
     gfx.draw(bitmap, area);
     Ok(())
 }

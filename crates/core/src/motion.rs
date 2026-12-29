@@ -43,6 +43,13 @@ pub struct TrailParams {
 
 impl TrailParams {
     pub fn new(motion: &Motion, speed: f32, scale: f32, cursor_width: f32) -> Self {
+        let cursor_width = cursor_width.max(4.0);
+        // Diffused copies hide the gaps between them, sharp ones have to be closer together. Both
+        // values stay within 5 of 255 steps of a picture with many times the copies.
+        let spacing = match motion.style {
+            BlurStyle::Silk | BlurStyle::Comet => (cursor_width / 6.0).clamp(1.0, 3.0),
+            _ => (cursor_width / 12.0).clamp(1.0, 2.0),
+        };
         Self {
             style: motion.style,
             intensity: motion.intensity,
@@ -51,13 +58,13 @@ impl TrailParams {
             smooth: motion.interpolation == Interpolation::Smooth,
             spacing: match motion.antialiasing {
                 Antialiasing::Off => 3.0,
-                Antialiasing::Standard => 1.0,
-                Antialiasing::High => 0.5,
+                Antialiasing::Standard => spacing,
+                Antialiasing::High => spacing / 2.0,
             },
             taper: motion.taper,
             prediction: motion.prediction,
             scale,
-            cursor_width: cursor_width.max(4.0),
+            cursor_width,
         }
     }
 }
@@ -275,31 +282,30 @@ fn walk(path: &[Node], now: f64, p: &TrailParams, spacing: f32, mut visit: impl 
         let (before, after) = (path[i.saturating_sub(2)], path[(i + 1).min(count - 1)]);
         let steps = (chord / spacing).ceil().max(1.0);
         let mut previous = (a.x, a.y);
-        for step in 1..=steps as usize {
-            let t = step as f32 / steps;
+        let mut half = true;
+        for step in 0..steps as usize {
+            // The middle of each piece stands for all of it, which needs far fewer copies than its end.
+            let t = (step as f32 + 0.5) / steps;
             let at = if p.smooth { catmull_rom(before, a, b, after, t) } else { lerp(a, b, t) };
-            let ds = (at.0 - previous.0).hypot(at.1 - previous.1);
+            let moved = (at.0 - previous.0).hypot(at.1 - previous.1);
+            let ds = if std::mem::take(&mut half) { moved * 2.0 } else { moved };
             previous = at;
-            travelled += ds;
+            travelled += moved;
             let age = ((now - (a.t + (b.t - a.t) * t as f64)) / p.persistence).max(0.0) as f32;
             if travelled > p.length || age >= 1.0 {
                 return;
             }
-            let fade = (1.0 - age) * (1.0 - travelled / p.length);
             let speed = a.speed + (b.speed - a.speed) * t;
-            let more = visit(At {
-                x: at.0,
-                y: at.1,
-                step: ds,
-                travelled,
-                fade,
-                progress: 1.0 - fade,
-                gate: smoothstep(60.0, 420.0, speed / p.scale),
-            });
-            if !more {
+            let gate = smoothstep(60.0, 420.0, speed / p.scale);
+            if gate <= 0.0 {
+                continue;
+            }
+            let fade = (1.0 - age) * (1.0 - travelled / p.length);
+            if !visit(At { x: at.0, y: at.1, step: ds, travelled, fade, progress: 1.0 - fade, gate }) {
                 return;
             }
         }
+        travelled += (b.x - previous.0).hypot(b.y - previous.1);
     }
 }
 

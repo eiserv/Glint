@@ -52,7 +52,8 @@ fn main() -> windows::core::Result<()> {
             let scene = Scene { sprite: Some(&sprite), stamps, opacity: 0.6, ..Default::default() };
             let bounds = scene.bounds();
             if !bounds.is_empty() {
-                renderer.render(&gpu, &target.rtv, (0, 0), bounds, &scene).unwrap();
+                let size = (bounds.width(), bounds.height());
+                renderer.render(&gpu, &target.rtv, (0, 0), size, bounds, &scene).unwrap();
             }
         };
         for i in 0..200 {

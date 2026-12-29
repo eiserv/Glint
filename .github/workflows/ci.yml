@@ -28,6 +28,9 @@ jobs:
       - name: Restore cursors after quitting and after a crash
         shell: pwsh
         run: cargo test -p glint --test recovery --locked -- --ignored --test-threads 1
+      - name: Rest without waking up
+        shell: pwsh
+        run: cargo test -p glint --test rest --locked -- --ignored
 
   package:
     name: Package

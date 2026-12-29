@@ -18,7 +18,7 @@ pub struct State {
     pub paused: bool,
     /// Save power by drawing less often.
     pub economical: bool,
-    /// The foreground window runs elevated, so Windows does not report its mouse input.
+    /// The foreground window has more rights than Glint, so Windows does not report its mouse input.
     pub elevated: bool,
     /// Changes whenever the system cursors were replaced.
     pub cursors: u64,
@@ -39,9 +39,10 @@ pub struct Shared {
     carets: Mutex<Vec<CaretEvent>>,
     quit: AtomicBool,
     wake: HANDLE,
+    changed: HANDLE,
 }
 
-// The event handle can be used from every thread.
+// The event handles can be used from every thread.
 unsafe impl Send for Shared {}
 unsafe impl Sync for Shared {}
 
@@ -57,12 +58,18 @@ impl Shared {
             carets: Mutex::default(),
             quit: AtomicBool::new(false),
             wake: unsafe { CreateEventW(None, false, false, None)? },
+            changed: unsafe { CreateEventW(None, false, false, None)? },
         }))
     }
 
     /// Signaled when the drawing thread has something new to look at.
     pub fn wake_event(&self) -> HANDLE {
         self.wake
+    }
+
+    /// Signaled for the caret thread when there is a new state.
+    pub fn changed_event(&self) -> HANDLE {
+        self.changed
     }
 
     pub fn wake(&self) {
@@ -72,6 +79,7 @@ impl Shared {
     pub fn publish(&self, state: State) {
         *lock(&self.state) = Arc::new(state);
         self.version.fetch_add(1, Ordering::Release);
+        let _ = unsafe { SetEvent(self.changed) };
         self.wake();
     }
 

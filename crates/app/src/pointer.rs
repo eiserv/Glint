@@ -2,6 +2,8 @@
 //!
 //! Movement is noticed through raw input, which Windows delivers as a copy after the fact. There is
 //! no hook, so nothing here can delay, change or swallow input. Without movement the thread sleeps.
+//! While frames are drawn the position is read once per frame anyway, so the reports stop: a gaming
+//! mouse sends up to 8000 of them per second, which used to cost more than the drawing itself.
 
 use crate::engine;
 use crate::environment::Display;
@@ -73,6 +75,8 @@ struct Pointer {
     roles: RoleMap,
 
     listening: bool,
+    /// Mouse input arrived since the last wait.
+    reported: bool,
     display: Option<Display>,
     position: POINT,
     visible: bool,
@@ -105,6 +109,7 @@ impl Pointer {
             start: Instant::now(),
             roles: RoleMap::default(),
             listening: false,
+            reported: false,
             display: None,
             position: POINT::default(),
             visible: false,
@@ -138,20 +143,30 @@ impl Pointer {
             if self.frame()? {
                 idle_since = None;
                 asleep = false;
+                // Only click rings need every report, a short click fits between two frames.
+                self.listen(self.state.profile.effects.click && self.visible);
                 self.pace();
                 continue;
             }
             // Nothing moves, so the thread blocks until something happens.
             let since = *idle_since.get_or_insert_with(Instant::now);
-            let hidden = !self.visible && !self.state.paused;
-            self.listen(!self.state.paused && !hidden && self.wants_pointer());
+            let hidden = !self.visible;
+            let wanted = !self.state.paused && self.wants_pointer();
+            // Games hide the pointer and move the mouse all the time. After a report without a
+            // visible pointer there is a break, so such input wakes the thread only now and then.
+            let pause = hidden && (self.state.elevated || std::mem::take(&mut self.reported));
+            if self.listen(wanted && !pause) && wanted && !pause {
+                // The pointer may have moved between the last frame and the registration.
+                continue;
+            }
             if !asleep && (since.elapsed() >= SLEEP_AFTER || self.state.paused) {
                 self.overlay.sleep()?;
                 asleep = true;
             }
-            let timeout = if self.state.paused || !self.wants_pointer() {
+            let timeout = if !wanted {
                 INFINITE
-            } else if hidden {
+            } else if pause || hidden && self.state.profile.effects.glow {
+                // The glow belongs to a resting pointer as well, which nobody announces.
                 POLL_HIDDEN
             } else if self.state.elevated {
                 POLL_ELEVATED
@@ -177,10 +192,10 @@ impl Pointer {
         p.motion.enabled || e.click || e.shake || e.glow
     }
 
-    /// Registers for copies of mouse input, or stops them.
-    fn listen(&mut self, enable: bool) {
+    /// Registers for copies of mouse input, or stops them. Returns whether that was a change.
+    fn listen(&mut self, enable: bool) -> bool {
         if self.listening == enable {
-            return;
+            return false;
         }
         let device = RAWINPUTDEVICE {
             usUsagePage: 1,
@@ -191,14 +206,17 @@ impl Pointer {
         if unsafe { RegisterRawInputDevices(&[device], size_of::<RAWINPUTDEVICE>() as u32) }.is_ok() {
             self.listening = enable;
         }
+        self.listening == enable
     }
 
     fn pump(&mut self) {
         let mut message = MSG::default();
         unsafe {
+            if self.listening {
+                self.drain();
+            }
             while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
                 match message.message {
-                    WM_INPUT => self.input(HRAWINPUT(message.lParam.0 as *mut _)),
                     WM_DISPLAYCHANGE | WM_DPICHANGED => {
                         self.display = None;
                         self.overlay.fit_screen();
@@ -210,23 +228,35 @@ impl Pointer {
         }
     }
 
+    /// Takes all waiting mouse input at once, which is much cheaper than a message for each report.
     /// Only button presses matter, the position always comes from Windows.
-    unsafe fn input(&mut self, handle: HRAWINPUT) {
-        if !self.state.profile.effects.click {
-            return;
+    unsafe fn drain(&mut self) {
+        let mut buffer = [RAWINPUT::default(); 32];
+        let mut pressed = 0;
+        loop {
+            let mut size = size_of_val(&buffer) as u32;
+            let header = size_of::<RAWINPUTHEADER>() as u32;
+            let count = GetRawInputBuffer(Some(buffer.as_mut_ptr()), &mut size, header);
+            if count == 0 || count == u32::MAX {
+                break;
+            }
+            self.reported = true;
+            // Reports of a mouse all have the size of the structure. The registration covers nothing else.
+            for raw in buffer.iter().take(count as usize) {
+                if raw.header.dwType == RIM_TYPEMOUSE.0 {
+                    let flags = raw.data.mouse.Anonymous.Anonymous.usButtonFlags as u32;
+                    pressed += (flags & RI_MOUSE_LEFT_BUTTON_DOWN != 0) as u32
+                        + (flags & RI_MOUSE_RIGHT_BUTTON_DOWN != 0) as u32
+                        + (flags & RI_MOUSE_MIDDLE_BUTTON_DOWN != 0) as u32;
+                }
+            }
         }
-        let mut raw = RAWINPUT::default();
-        let mut size = size_of::<RAWINPUT>() as u32;
-        let header = size_of::<RAWINPUTHEADER>() as u32;
-        let read = GetRawInputData(handle, RID_INPUT, Some(&mut raw as *mut _ as *mut _), &mut size, header);
-        if read == u32::MAX || raw.header.dwType != RIM_TYPEMOUSE.0 {
-            return;
-        }
-        let pressed = raw.data.mouse.Anonymous.Anonymous.usButtonFlags as u32
-            & (RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_RIGHT_BUTTON_DOWN | RI_MOUSE_MIDDLE_BUTTON_DOWN);
         let mut at = POINT::default();
-        if pressed != 0 && self.visible && GetCursorPos(&mut at).is_ok() {
-            self.effects.click((at.x as f32, at.y as f32), self.now());
+        let shown = self.state.profile.effects.click && self.visible;
+        if pressed > 0 && shown && GetCursorPos(&mut at).is_ok() {
+            for _ in 0..pressed {
+                self.effects.click((at.x as f32, at.y as f32), self.now());
+            }
         }
     }
 

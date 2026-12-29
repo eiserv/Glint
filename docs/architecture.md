@@ -29,7 +29,7 @@ glint-core       rules without Windows: configuration, formats, designs, motion
 ## Threads of the engine
 
 - **Main**: hidden window for the tray icon, the shortcut and system messages. Decides which profile applies and whether effects are paused, and publishes that as one immutable state.
-- **Pointer**: owns the overlay. Sleeps until raw input, a caret event or a new state arrives, then draws one frame per compositor tick until nothing moves.
+- **Pointer**: owns the overlay. Sleeps until raw input, a caret event or a new state arrives, then draws one frame per compositor tick until nothing moves. Raw input is only registered while the thread sleeps or click rings need it, because each frame reads the position anyway.
 - **Caret**: receives accessibility events of the foreground process. Its COM calls can block on a hanging application, which is why it is separate from drawing.
 
 ## One frame
@@ -39,7 +39,7 @@ glint-core       rules without Windows: configuration, formats, designs, motion
 3. Add up the copies in a 16 bit float target, then convert the sum to a premultiplied color with a little noise against banding.
 4. Draw into a DirectComposition surface that is just large enough and commit pixels and position together.
 
-The blur is an integral over the path, so its density does not depend on the frame rate or on the sampling density.
+The blur is an integral over the path, so its density does not depend on the frame rate or on the sampling density. Each copy stands in the middle of its piece of the path, and their distance follows the size of the cursor: 1 to 3 pixels for the diffused styles, 1 to 2 for the sharp ones.
 
 ## Decisions
 
@@ -51,7 +51,7 @@ The blur is an integral over the path, so its density does not depend on the fra
 
 **`SetSystemCursor` instead of cursor settings.** The registry is never changed, therefore `SPI_SETCURSORS` always brings back exactly what the user has configured, and so does signing out.
 
-**Raw input instead of a hook.** A low level mouse hook sits in the input path and can delay every event of the system. Raw input is a copy. Glint uses it as a wake-up call and for click rings.
+**Raw input instead of a hook.** A low level mouse hook sits in the input path and can delay every event of the system. Raw input is a copy. Glint uses it as a wake-up call and for click rings. It is not free either: at 1000 reports per second the messages cost more than the drawing, so the registration ends with the first frame of a movement.
 
 **Accessibility events for the caret.** They are delivered into the process of Glint and need no code in other applications. The front of the smear is attached to the caret of the application, which is already at its destination, so typing is never delayed.
 

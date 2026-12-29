@@ -7,6 +7,7 @@ use crate::environment::virtual_screen;
 use glint_render::{Adapter, Gpu, Region, Renderer, Scene};
 use windows::core::{w, Interface, Result};
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 use windows::Win32::Graphics::Direct3D11::{ID3D11RenderTargetView, ID3D11Texture2D};
 use windows::Win32::Graphics::DirectComposition::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
@@ -32,6 +33,8 @@ pub struct Overlay {
     composition: IDCompositionDevice,
     _target: IDCompositionTarget,
     layers: [Layer; 2],
+    /// The texture DirectComposition handed out last, which is nearly always the next one as well.
+    view: Option<(ID3D11Texture2D, ID3D11RenderTargetView)>,
     screen: RECT,
     shown: bool,
     dirty: bool,
@@ -69,6 +72,7 @@ impl Overlay {
                 composition,
                 _target: target,
                 layers: [caret, pointer],
+                view: None,
                 screen: RECT::default(),
                 shown: false,
                 dirty: false,
@@ -167,22 +171,19 @@ impl Overlay {
                 layer.visible = false;
             }
             let surface = layer.surface.as_ref().expect("created above");
-            // The whole surface is drawn, because its previous content belongs to another place.
-            let region = Region {
-                right: bounds.left + surface.width as i32,
-                bottom: bounds.top + surface.height as i32,
-                ..bounds
-            };
+            // The whole surface is cleared, because its previous content belongs to another place.
+            let size = (surface.width, surface.height);
             let mut offset = POINT::default();
             let texture: ID3D11Texture2D = surface.surface.BeginDraw(None, &mut offset)?;
-            let mut view: Option<ID3D11RenderTargetView> = None;
-            let drawn =
-                self.gpu.device.CreateRenderTargetView(&texture, None, Some(&mut view)).and_then(|_| {
-                    let view = view.as_ref().expect("set on success");
-                    self.renderer.render(&self.gpu, view, (offset.x, offset.y), region, scene)
-                });
+            let drawn = view_of(&self.gpu, &mut self.view, texture).and_then(|view| {
+                self.renderer.render(&self.gpu, view, (offset.x, offset.y), size, bounds, scene)
+            });
             surface.surface.EndDraw()?;
             drawn?;
+            // A fast movement leaves a large surface behind. Without the clip the compositor would blend
+            // all of it, and everything below, for every small step that follows.
+            let (right, bottom) = (bounds.width() as f32, bounds.height() as f32);
+            layer.visual.SetClip2(&D2D_RECT_F { left: 0.0, top: 0.0, right, bottom })?;
             layer.visual.SetOffsetX2((bounds.left - self.screen.left) as f32)?;
             layer.visual.SetOffsetY2((bounds.top - self.screen.top) as f32)?;
             if !layer.visible {
@@ -224,6 +225,7 @@ impl Overlay {
         self.hide(LayerId::Pointer)?;
         self.commit()?;
         self.layers.iter_mut().for_each(|l| l.surface = None);
+        self.view = None;
         self.renderer.release_targets();
         self.gpu.trim();
         Ok(())
@@ -233,6 +235,20 @@ impl Overlay {
         let affinity = if exclude { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
         let _ = unsafe { SetWindowDisplayAffinity(self.window, affinity) };
     }
+}
+
+/// Returns the known view of a texture or creates one.
+fn view_of<'a>(
+    gpu: &Gpu,
+    known: &'a mut Option<(ID3D11Texture2D, ID3D11RenderTargetView)>,
+    texture: ID3D11Texture2D,
+) -> Result<&'a ID3D11RenderTargetView> {
+    if known.as_ref().is_none_or(|(t, _)| *t != texture) {
+        let mut view = None;
+        unsafe { gpu.device.CreateRenderTargetView(&texture, None, Some(&mut view))? };
+        *known = view.map(|view| (texture, view));
+    }
+    Ok(&known.as_ref().expect("set above").1)
 }
 
 /// Creates the window. `WS_EX_TRANSPARENT` together with `WS_EX_LAYERED` makes Windows skip it when

@@ -1,7 +1,7 @@
 //! The main thread: a hidden window that owns the tray icon, the shortcut and all decisions about
 //! which profile applies and whether effects are paused.
 
-use crate::environment::{should_save_power, Foreground};
+use crate::environment::{is_elevated, should_save_power, Foreground};
 use crate::shared::{Shared, State};
 use crate::tray::{self, Command, Tray};
 use crate::{caret, pointer};
@@ -58,6 +58,7 @@ struct Engine {
     generation: u64,
     dpi: u32,
     foreground: Foreground,
+    elevated: bool,
     paused_by_user: bool,
     hotkey: Option<Hotkey>,
     tray: Tray,
@@ -121,6 +122,7 @@ pub fn run(background: bool) -> Result<()> {
             generation: 0,
             dpi: windows::Win32::UI::HiDpi::GetDpiForSystem(),
             foreground: Foreground::detect(),
+            elevated: is_elevated(),
             paused_by_user: false,
             hotkey: None,
             tray: Tray::new(window),
@@ -206,7 +208,7 @@ impl Engine {
             accent,
             paused: self.paused_by_user || automatic,
             economical: should_save_power(general.power_saving),
-            elevated: self.foreground.elevated,
+            elevated: self.foreground.elevated && !self.elevated,
             cursors: self.generation,
             general,
         });
@@ -220,6 +222,13 @@ impl Engine {
             } else {
                 let _ = KillTimer(Some(self.window), RECHECK_TIMER);
             }
+        }
+    }
+
+    /// Looks at the foreground window again. Without a change the other threads stay asleep.
+    fn check(&mut self) {
+        if Foreground::detect() != self.foreground {
+            self.update();
         }
     }
 
@@ -357,11 +366,8 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
         }
         ipc::QUIT | WM_CLOSE => ignore(DestroyWindow(window)),
         WM_HOTKEY => ignore(with(Engine::toggle_pause)),
-        CHECK => ignore(with(|e| {
-            if Foreground::detect() != e.foreground {
-                e.update();
-            }
-        })),
+        CHECK => ignore(with(Engine::check)),
+        WM_TIMER if w.0 == RECHECK_TIMER => ignore(with(Engine::check)),
         DISPLAY_DPI => ignore(with(|e| {
             if e.dpi != w.0 as u32 {
                 e.dpi = w.0 as u32;
@@ -373,7 +379,6 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
             e.applied = None;
             e.update();
         })),
-        WM_TIMER if w.0 == RECHECK_TIMER => ignore(with(Engine::update)),
         WM_TIMER if w.0 == RELOAD_TIMER => {
             let _ = KillTimer(Some(window), RELOAD_TIMER);
             ignore(with(|e| e.reload(true)));
