@@ -4,16 +4,40 @@
 //! `cargo test -p glint --test rest -- --ignored`
 
 use glint_platform::ipc;
-use std::os::windows::io::AsRawHandle;
-use std::process::{Child, Command};
+use std::collections::BTreeMap;
+use std::process::Command;
 use std::time::Duration;
-use windows::Win32::Foundation::HANDLE;
-use windows::Win32::System::WindowsProgramming::QueryProcessCycleTime;
+use windows::Win32::Foundation::{CloseHandle, LocalFree, HLOCAL};
+use windows::Win32::System::Diagnostics::ToolHelp::*;
+use windows::Win32::System::Threading::*;
+use windows::Win32::System::WindowsProgramming::QueryThreadCycleTime;
 
-fn cycles(process: &Child) -> u64 {
-    let mut cycles = 0;
-    unsafe { QueryProcessCycleTime(HANDLE(process.as_raw_handle()), &mut cycles).unwrap() };
-    cycles
+/// Clock cycles of every thread by id and name.
+fn cycles(process: u32) -> BTreeMap<(u32, String), u64> {
+    let mut result = BTreeMap::new();
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0).unwrap();
+        let mut entry = THREADENTRY32 { dwSize: size_of::<THREADENTRY32>() as u32, ..Default::default() };
+        let mut found = Thread32First(snapshot, &mut entry);
+        while found.is_ok() {
+            if entry.th32OwnerProcessID == process {
+                if let Ok(thread) = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, false, entry.th32ThreadID) {
+                    let mut cycles = 0;
+                    let _ = QueryThreadCycleTime(thread, &mut cycles);
+                    let name = GetThreadDescription(thread).map_or(String::new(), |text| {
+                        let name = text.to_string().unwrap_or_default();
+                        LocalFree(Some(HLOCAL(text.0 as *mut _)));
+                        name
+                    });
+                    result.insert((entry.th32ThreadID, name), cycles);
+                    let _ = CloseHandle(thread);
+                }
+            }
+            found = Thread32Next(snapshot, &mut entry);
+        }
+        let _ = CloseHandle(snapshot);
+    }
+    result
 }
 
 #[test]
@@ -35,15 +59,19 @@ fn a_resting_pointer_needs_no_processor_time() {
     // Other programs can announce a caret or a new foreground window, so the quietest time counts.
     let quietest = (0..3)
         .map(|_| {
-            let before = cycles(&engine);
+            let mut before = cycles(engine.id());
             std::thread::sleep(Duration::from_secs(3));
-            cycles(&engine) - before
+            let mut used = cycles(engine.id());
+            used.retain(|id, now| {
+                *now -= before.remove(id).unwrap_or(0);
+                *now > 0
+            });
+            used
         })
-        .min()
+        .min_by_key(|used| used.values().sum::<u64>())
         .unwrap();
-    println!("{quietest} cycles in three seconds at rest");
     assert!(ipc::post(ipc::QUIT));
     assert!(engine.wait().unwrap().success());
     std::fs::remove_dir_all(home).unwrap();
-    assert_eq!(quietest, 0, "something wakes the engine");
+    assert!(quietest.is_empty(), "threads that woke up and their cycles in three seconds: {quietest:?}");
 }
