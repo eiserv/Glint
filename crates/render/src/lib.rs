@@ -536,12 +536,14 @@ impl Renderer {
         self.accumulation = None;
     }
 
-    /// Draws `region` of a scene to `offset` inside of a target and clears it before.
+    /// Draws `region` of a scene to `offset` inside of a target. `size` is the area that belongs to
+    /// this scene. It is cleared before, and may be larger than the region.
     pub fn render(
         &mut self,
         gpu: &Gpu,
         target: &ID3D11RenderTargetView,
         offset: (i32, i32),
+        size: (u32, u32),
         region: Region,
         scene: &Scene,
     ) -> Result<()> {
@@ -558,8 +560,8 @@ impl Renderer {
         let area = RECT {
             left: offset.0,
             top: offset.1,
-            right: offset.0 + width as i32,
-            bottom: offset.1 + height as i32,
+            right: offset.0 + size.0 as i32,
+            bottom: offset.1 + size.1 as i32,
         };
         let has_blur = scene.sprite.is_some() && !scene.stamps.is_empty();
         unsafe {
@@ -718,7 +720,8 @@ mod tests {
 
     fn draw(gpu: &Gpu, scene: &Scene, offset: (i32, i32), region: Region) -> Vec<u8> {
         let target = gpu.target(SIZE, SIZE, DXGI_FORMAT_B8G8R8A8_UNORM).unwrap();
-        Renderer::new(gpu).unwrap().render(gpu, &target.rtv, offset, region, scene).unwrap();
+        let size = (region.width(), region.height());
+        Renderer::new(gpu).unwrap().render(gpu, &target.rtv, offset, size, region, scene).unwrap();
         gpu.read(&target).unwrap()
     }
 

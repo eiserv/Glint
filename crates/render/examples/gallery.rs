@@ -48,7 +48,7 @@ fn main() -> windows::core::Result<()> {
             };
             let target = gpu.target(WIDTH, HEIGHT, DXGI_FORMAT_B8G8R8A8_UNORM)?;
             let region = Region { left: 0, top: 0, right: WIDTH as i32, bottom: HEIGHT as i32 };
-            renderer.render(&gpu, &target.rtv, (0, 0), region, &scene)?;
+            renderer.render(&gpu, &target.rtv, (0, 0), (WIDTH, HEIGHT), region, &scene)?;
             for (i, p) in gpu.read(&target)?.chunks_exact(4).enumerate() {
                 let (px, py) = (i as u32 % WIDTH, i as u32 / WIDTH);
                 let to = (((row as u32 * HEIGHT + py) * WIDTH * 2 + column as u32 * WIDTH + px) * 4) as usize;
