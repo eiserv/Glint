@@ -1,7 +1,7 @@
 //! Built-in cursor designs. All of them share one set of shapes and differ in style.
 
 use crate::config::Rgb;
-use crate::raster::{render, Color, CursorImage, Layer, Outline, Paint, Point, Shape, GRID};
+use crate::raster::{render, Color, CursorImage, Layer, Outline, Paint, Point, Shadow, Shape, GRID};
 use crate::role::CursorRole;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -14,6 +14,8 @@ enum Arrow {
     Kite,
     Classic,
     Dot,
+    /// The kite with a crease, one side catches the light.
+    Folded,
 }
 
 #[derive(Clone, Copy)]
@@ -23,17 +25,37 @@ enum Fill {
     Accent,
 }
 
+/// Themes that group the designs in the settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Collection {
+    Essentials,
+    Colors,
+    Characters,
+}
+
+impl Collection {
+    pub const ALL: [(Collection, &'static str); 3] =
+        [(Self::Essentials, "Essentials"), (Self::Colors, "Colors"), (Self::Characters, "Characters")];
+}
+
 pub struct Design {
     pub id: &'static str,
     pub name: &'static str,
+    pub collection: Collection,
     arrow: Arrow,
     fill: Fill,
     fill_alpha: f32,
     outline: u32,
+    /// The lower end of an outline that changes its color.
+    outline_end: Option<u32>,
     outline_width: f32,
     /// Extra corner radius of the arrow.
     round: f32,
     shadow: f32,
+    /// A colored light instead of the shadow.
+    halo: Option<u32>,
+    /// Visible square pixels.
+    pixelated: bool,
 }
 
 /// Center of a round pointer that shares the image with a badge in the upper right corner.
@@ -42,16 +64,23 @@ const BESIDE_BADGE: Point = (11.0, 19.0);
 const BASE: Design = Design {
     id: "glint",
     name: "Glint",
+    collection: Collection::Essentials,
     arrow: Arrow::Kite,
     fill: Fill::Solid(0x15171C),
     fill_alpha: 1.0,
     outline: 0xFFFFFF,
+    outline_end: None,
     outline_width: 1.15,
     round: 0.7,
     shadow: 0.32,
+    halo: None,
+    pixelated: false,
 };
 
-pub const DESIGNS: [Design; 7] = [
+const COLORFUL: Design = Design { collection: Collection::Colors, round: 1.1, ..BASE };
+const CHARACTER: Design = Design { collection: Collection::Characters, ..BASE };
+
+pub const DESIGNS: [Design; 16] = [
     BASE,
     Design {
         id: "glint-light",
@@ -62,7 +91,6 @@ pub const DESIGNS: [Design; 7] = [
         ..BASE
     },
     Design { id: "accent", name: "Accent", fill: Fill::Accent, ..BASE },
-    Design { id: "aurora", name: "Aurora", fill: Fill::Gradient(0x7C5CFF, 0x18C7D8), round: 1.1, ..BASE },
     Design {
         id: "classic",
         name: "Classic",
@@ -86,6 +114,71 @@ pub const DESIGNS: [Design; 7] = [
         ..BASE
     },
     Design { id: "dot", name: "Dot", arrow: Arrow::Dot, outline_width: 1.3, ..BASE },
+    Design { id: "aurora", name: "Aurora", fill: Fill::Gradient(0x7C5CFF, 0x18C7D8), ..COLORFUL },
+    Design { id: "sunset", name: "Sunset", fill: Fill::Gradient(0xFF9A3D, 0xE8367F), ..COLORFUL },
+    Design { id: "mint", name: "Mint", fill: Fill::Gradient(0x5FE3A1, 0x0E8F8A), ..COLORFUL },
+    Design { id: "berry", name: "Berry", fill: Fill::Gradient(0xE0407B, 0x5B2A9D), ..COLORFUL },
+    Design {
+        id: "candy",
+        name: "Candy",
+        fill: Fill::Gradient(0xFFB3D1, 0xB9A7FF),
+        outline: 0x6A4C93,
+        outline_width: 0.95,
+        round: 1.7,
+        shadow: 0.2,
+        ..COLORFUL
+    },
+    Design {
+        id: "neon",
+        name: "Neon",
+        fill: Fill::Solid(0x0D0B1A),
+        outline: 0x2DE2FF,
+        outline_end: Some(0xFF3DC8),
+        outline_width: 1.0,
+        halo: Some(0x9A5CFF),
+        ..CHARACTER
+    },
+    Design {
+        id: "origami",
+        name: "Origami",
+        arrow: Arrow::Folded,
+        fill: Fill::Gradient(0xF7744F, 0xC93A5B),
+        round: 0.25,
+        ..CHARACTER
+    },
+    Design {
+        id: "royal",
+        name: "Royal",
+        arrow: Arrow::Folded,
+        fill: Fill::Solid(0x14213D),
+        outline: 0xF7D774,
+        outline_end: Some(0xC98A1B),
+        outline_width: 1.0,
+        round: 0.4,
+        ..CHARACTER
+    },
+    Design {
+        id: "pixel",
+        name: "Pixel",
+        arrow: Arrow::Classic,
+        fill: Fill::Solid(0xFFFFFF),
+        outline: 0x000000,
+        outline_width: 1.0,
+        round: 0.0,
+        shadow: 0.0,
+        pixelated: true,
+        ..CHARACTER
+    },
+    Design {
+        id: "signal",
+        name: "Signal",
+        fill: Fill::Solid(0xFFE14A),
+        outline: 0x000000,
+        outline_width: 1.7,
+        round: 1.0,
+        shadow: 0.35,
+        ..CHARACTER
+    },
 ];
 
 pub fn find(id: &str) -> Option<&'static Design> {
@@ -279,11 +372,30 @@ impl Design {
                 at
             }
         };
-        let outline =
-            Outline { color: color(self.outline), width: self.outline_width, hollow: self.fill_alpha < 1.0 };
+        // Whole pixels of the display, so all squares have the same size.
+        let block = self.pixelated.then(|| ((size as f32 / 24.0).round() as u32).max(1));
+        let outline = Outline {
+            paint: match self.outline_end {
+                Some(end) => {
+                    Paint::Vertical { top: color(self.outline), bottom: color(end), from: 4.0, to: 24.0 }
+                }
+                None => Paint::Solid(color(self.outline)),
+            },
+            // Exactly one visible pixel, a fixed width would leave gaps at some sizes.
+            width: block.map_or(self.outline_width, |b| b as f32 * GRID / size as f32),
+            hollow: self.fill_alpha < 1.0,
+        };
+        let shadow = match self.halo {
+            Some(rgb) => {
+                let [r, g, b, _] = color(rgb);
+                Shadow::Halo([r, g, b, 0.6])
+            }
+            None if self.shadow > 0.0 => Shadow::Drop(self.shadow),
+            None => Shadow::None,
+        };
         let at = |v: f32| ((v / GRID * size as f32) as u32).min(size - 1);
         CursorImage {
-            image: render(&layers, outline, self.shadow, size),
+            image: render(&layers, outline, shadow, size, block),
             hotspot: (at(hotspot.0), at(hotspot.1)),
         }
     }
@@ -300,7 +412,7 @@ impl Design {
         let r = self.round;
         let (shape, hotspot) = match self.arrow {
             // The outline surrounds the shape, so the visible tip sits outside of the polygon.
-            Arrow::Kite => (
+            Arrow::Kite | Arrow::Folded => (
                 Shape::Polygon(vec![(5.6, 5.0), (5.6, 20.6), (9.9, 16.6), (17.0, 16.3)], r),
                 (5.6 - r, 5.0 - r - 0.3),
             ),
@@ -322,6 +434,13 @@ impl Design {
             Arrow::Dot => (Shape::Circle(dot, 3.6), dot),
         };
         layers.push(Layer { shapes: vec![shape], paint, outlined: true });
+        if self.arrow == Arrow::Folded {
+            layers.push(Layer {
+                shapes: vec![Shape::Polygon(vec![(5.6, 5.0), (9.9, 16.6), (17.0, 16.3)], r)],
+                paint: Paint::Solid([1.0, 1.0, 1.0, 0.3]),
+                outlined: false,
+            });
+        }
         hotspot
     }
 }
@@ -358,7 +477,8 @@ pub fn app_icon(size: u32, paused: bool) -> crate::raster::Image {
         paint: Paint::Vertical { top, bottom, from: 5.0, to: 24.0 },
         outlined: false,
     });
-    render(&layers, Outline { color: [0.0; 4], width: 0.0, hollow: false }, 0.0, size)
+    let outline = Outline { paint: Paint::Solid([0.0; 4]), width: 0.0, hollow: false };
+    render(&layers, outline, Shadow::None, size, None)
 }
 
 /// Encodes a design as a native cursor file for one pixel size.
@@ -391,6 +511,29 @@ mod tests {
                         .flat_map(|y| (hx.saturating_sub(reach)..=hx + reach).map(move |x| (x, y)))
                         .any(|(x, y)| cursor.image.alpha(x, y) > 128);
                     assert!(near, "{} {role:?} at {size}", design.id);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn ids_are_unique_and_collections_stay_together() {
+        for (i, design) in DESIGNS.iter().enumerate() {
+            assert_eq!(DESIGNS.iter().position(|d| d.id == design.id), Some(i), "{}", design.id);
+        }
+        let order: Vec<_> = DESIGNS.iter().map(|d| d.collection as usize).collect();
+        assert!(order.is_sorted(), "{order:?}");
+    }
+
+    #[test]
+    fn pixels_have_hard_edges_and_one_size() {
+        for (size, block) in [(32, 1), (48, 2), (96, 4)] {
+            let image = find("pixel").unwrap().render(CursorRole::Arrow, size, [0; 3], 0).image;
+            for y in 0..size {
+                for x in 0..size {
+                    let a = image.alpha(x, y);
+                    assert!(a == 0 || a == 255);
+                    assert_eq!(a, image.alpha(x / block * block, y / block * block), "{size}: {x}, {y}");
                 }
             }
         }

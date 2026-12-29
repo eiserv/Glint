@@ -22,7 +22,7 @@ Glint changes how your cursor looks, never how it works. The native pointer stay
 
 - **Motion blur** in seven styles that follows the real speed and direction of the pointer, in the colors of the cursor, a color of your own or a gradient
 - **Kinetic text cursor** with a trail that stretches, bends and snaps back while you type
-- **Seven built-in designs**, sharp at every size, plus every cursor scheme of Windows
+- **Sixteen built-in designs** in three collections, sharp at every size, plus every cursor scheme of Windows
 - **Your own cursors** from `.cur`, `.ani`, `.inf` or zip files
 - **Profiles** per application and separate settings per cursor type
 - **Extras** when you want them: shake to find, a shortcut that points to the pointer, three click animations, sparks, glow
@@ -40,6 +40,10 @@ Glint changes how your cursor looks, never how it works. The native pointer stay
 | Designs | Text cursor |
 | :---: | :---: |
 | <img src="docs/images/cursors.png" alt="Cursor designs"> | <img src="docs/images/text-cursor.png" alt="Text cursor settings with a live preview of the trail"> |
+
+<div align="center">
+<img src="assets/designs.png" width="720" alt="All built-in designs with every cursor type on light and dark backgrounds">
+</div>
 
 ## Install
 

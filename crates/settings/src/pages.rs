@@ -340,18 +340,24 @@ impl App {
         let scale = self.ui.gfx.scale;
         let pixels = (32.0 * scale).round() as u32;
 
-        self.ui.space(6.0);
         let area = self.ui.area(0.0);
         let columns = ((area.w + 8.0) / 196.0).floor().max(1.0) as usize;
         let width = (area.w - 8.0 * (columns - 1) as f32) / columns as f32;
-        let count = self.library.entries.len();
-        let grid = self.ui.area(count.div_ceil(columns) as f32 * 92.0);
         let current = self.config.active().design.clone();
-        for i in 0..count {
-            let (source, name) =
-                (self.library.entries[i].source.clone(), self.library.entries[i].name.clone());
-            let x = grid.x + (i % columns) as f32 * (width + 8.0);
-            let r = Rect::new(x, grid.y + (i / columns) as f32 * 92.0, width, 84.0);
+        let (mut section, mut column, mut line) = ("", 0, area);
+        for i in 0..self.library.entries.len() {
+            let entry = &self.library.entries[i];
+            let (source, name, title) = (entry.source.clone(), entry.name.clone(), entry.section);
+            if section != title {
+                section = title;
+                column = 0;
+                self.ui.section(title);
+            }
+            if column == 0 {
+                line = self.ui.area(92.0);
+            }
+            let r = Rect::new(line.x + column as f32 * (width + 8.0), line.y, width, 84.0);
+            column = (column + 1) % columns;
             if r.bottom() < 0.0 || r.y > self.ui.size.1 {
                 continue;
             }
@@ -374,6 +380,7 @@ impl App {
             self.ui.gfx.text(&name, label, Font::Small, Align::Left, theme.secondary);
         }
 
+        self.ui.section("Pointer");
         c |= {
             let profile = self.config.active_mut();
             self.ui.slider("Pointer size", "Relative to the size chosen in the Windows accessibility settings. Affects cursors shown by Glint, not those of the Windows design.",
