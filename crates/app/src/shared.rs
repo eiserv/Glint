@@ -20,6 +20,8 @@ pub struct State {
     pub economical: bool,
     /// The foreground window has more rights than Glint, so Windows does not report its mouse input.
     pub elevated: bool,
+    /// A full screen game is in the foreground.
+    pub game: bool,
     /// Changes whenever the system cursors were replaced.
     pub cursors: u64,
 }

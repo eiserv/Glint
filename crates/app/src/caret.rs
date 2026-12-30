@@ -101,10 +101,13 @@ unsafe fn run(shared: Arc<Shared>) {
     let mut version = 0;
     let mut last_input = Instant::now();
     let mut last_tick = 0;
+    let mut pointer = POINT::default();
+    let mut moving = false;
     let mut message = MSG::default();
     loop {
         let state = shared.state();
-        let enabled = state.profile.caret.enabled && !state.paused;
+        // Games draw their carets themselves. Listening to them only costs time, theirs as well.
+        let enabled = state.profile.caret.enabled && !state.paused && !state.game;
         if version != shared.version() {
             version = shared.version();
             with(|w| w.attach(enabled));
@@ -115,10 +118,15 @@ unsafe fn run(shared: Arc<Shared>) {
         if polls {
             let mut info = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
             let _ = GetLastInputInfo(&mut info);
-            if info.dwTime != last_tick {
-                last_tick = info.dwTime;
+            let mut at = POINT::default();
+            let _ = GetCursorPos(&mut at);
+            // A moving mouse does not move the caret. Once it rests, a click may have done so.
+            let was_moving = std::mem::replace(&mut moving, at != pointer);
+            pointer = at;
+            if !moving && (was_moving || info.dwTime != last_tick) {
                 last_input = Instant::now();
             }
+            last_tick = info.dwTime;
             let active =
                 last_input.elapsed().as_millis() < 700 && GetTickCount().wrapping_sub(info.dwTime) < 1500;
             if active {
