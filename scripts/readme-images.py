@@ -1,5 +1,6 @@
 """Creates the pictures of the README: windows and samples in an aurora frame on a transparent background.
 
+    cargo run -p glint-core --example assets
     cargo build --profile quick -p glint-settings
     python scripts/readme-images.py
 
@@ -149,3 +150,4 @@ save(frame(settings("motion", {**aurora, "size": 1.25})), "motion.png")
 save(frame(settings("cursors", aurora, preview=False)), "cursors.png")
 save(frame(settings("text", {**aurora, "caret": {"tint": "accent"}})), "text-cursor.png")
 save(frame(styles()), "styles.png")
+save(frame(Image.open(ROOT / "assets" / "designs.png").convert("RGB")), "designs.png")

@@ -42,7 +42,7 @@ Glint changes how your cursor looks, never how it works. The native pointer stay
 | <img src="docs/images/cursors.png" alt="Cursor designs"> | <img src="docs/images/text-cursor.png" alt="Text cursor settings with a live preview of the trail"> |
 
 <div align="center">
-<img src="assets/designs.png" width="720" alt="All built-in designs with every cursor type on light and dark backgrounds">
+<img src="docs/images/designs.png" width="720" alt="All built-in designs with every cursor type on light and dark backgrounds">
 </div>
 
 ## Install
