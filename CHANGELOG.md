@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.3.1](https://github.com/eiserv/Glint/compare/v0.3.0...v0.3.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **engine:** recognize borderless games without a confined pointer ([11e73fa](https://github.com/eiserv/Glint/commit/11e73faec38deda14522256905fbc5de061ea2a3))
+* **engine:** recognize borderless games without a confined pointer ([9dd6e28](https://github.com/eiserv/Glint/commit/9dd6e2849b97f7221afed59033c93e2f429e379f))
+
+
+### Performance Improvements
+
+* **caret:** stop asking for a caret while only the mouse moves ([dce91b2](https://github.com/eiserv/Glint/commit/dce91b277efcec6b446463a9bd0332fe146c03ca))
+* draw on the GPU of the main display and leave games alone ([1b8d848](https://github.com/eiserv/Glint/commit/1b8d848b18f717383e6df52ff0e6472eac7fc2df))
+* **engine:** draw on the GPU of the main display ([33a1851](https://github.com/eiserv/Glint/commit/33a1851f7496c71975178ec1444c6856cce35834))
+
 ## [0.3.0](https://github.com/eiserv/Glint/compare/v0.2.0...v0.3.0) (2026-12-29)
 
 
