@@ -22,7 +22,7 @@ Run from the repository root on Windows. Requires Rust (stable) and the Visual S
 | `./scripts/test-update.ps1` | Lets an installed copy update itself from a local server. Both scripts refuse to run while Glint is installed, CI runs them on every push |
 | `python scripts/readme-images.py` | Recreates the framed pictures of the README |
 | `python scripts/third-party.py` | Recreates `THIRD-PARTY-LICENSES.md`, required after a change of dependencies |
-| `cargo run --release -p glint-render --example bench` | CPU and GPU time per frame |
+| `cargo run --release -p glint-render --example bench` | CPU and GPU time per frame, with `-- economical` or `-- software` on another GPU |
 | `cargo run --release -p glint --example drive -- 5` | CPU and memory of the running engine while the pointer moves by itself |
 | `cargo run --release -p glint --example typing` | Pointer flicker and caret events while typing into a test field |
 | `cargo run -p glint-render --example gallery -- <file.png>` | Picture of all blur styles |

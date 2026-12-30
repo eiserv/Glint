@@ -6,6 +6,7 @@ pub mod effects;
 use glint_core::caret::{RibbonPoint, RIBBON_POINTS};
 use glint_core::motion::{Stamp, MAX_STAMPS};
 use glint_core::raster::CursorImage;
+use std::cell::Cell;
 use windows::core::{Interface, Result};
 use windows::Win32::Foundation::{HMODULE, RECT};
 use windows::Win32::Graphics::Direct3D::*;
@@ -24,6 +25,9 @@ macro_rules! shader {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Adapter {
+    /// The GPU of the main display. The pictures of any other one would have to be copied over for
+    /// each frame, and this one is awake anyway.
+    Display,
     /// The most economical GPU, with the software rasterizer as fallback.
     Economical,
     /// The software rasterizer, which gives identical results on every machine.
@@ -37,18 +41,23 @@ pub struct Gpu {
 
 impl Gpu {
     pub fn new(adapter: Adapter) -> Result<Self> {
-        if adapter == Adapter::Economical {
-            unsafe {
-                if let Ok(factory) = CreateDXGIFactory2::<IDXGIFactory6>(DXGI_CREATE_FACTORY_FLAGS(0)) {
-                    let found: Result<IDXGIAdapter> =
-                        factory.EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_MINIMUM_POWER);
-                    if let Ok(gpu) = found.and_then(|a| Self::create(Some(&a), D3D_DRIVER_TYPE_UNKNOWN)) {
-                        return Ok(gpu);
-                    }
-                }
-            }
+        let display = (adapter == Adapter::Display).then(main_adapter).flatten();
+        let create = |a: IDXGIAdapter| Self::create(Some(&a), D3D_DRIVER_TYPE_UNKNOWN).ok();
+        if let Some(gpu) = display.and_then(create) {
+            return Ok(gpu);
+        }
+        if let Some(gpu) = (adapter != Adapter::Software).then(economical_adapter).flatten().and_then(create)
+        {
+            return Ok(gpu);
         }
         Self::create(None, D3D_DRIVER_TYPE_WARP)
+    }
+
+    /// Whether another GPU drives the main display by now, for example after docking a notebook.
+    pub fn is_misplaced(&self) -> bool {
+        let id = |adapter: IDXGIAdapter| unsafe { adapter.GetDesc() }.ok().map(|d| d.AdapterLuid);
+        let own = unsafe { self.device.cast::<IDXGIDevice>().and_then(|d| d.GetAdapter()) };
+        main_adapter().is_some_and(|main| id(main) != own.ok().and_then(id))
     }
 
     fn create(adapter: Option<&IDXGIAdapter>, kind: D3D_DRIVER_TYPE) -> Result<Self> {
@@ -138,6 +147,29 @@ impl Gpu {
 
     pub fn is_lost(&self) -> bool {
         unsafe { self.device.GetDeviceRemovedReason().is_err() }
+    }
+}
+
+fn economical_adapter() -> Option<IDXGIAdapter> {
+    unsafe {
+        let factory: IDXGIFactory6 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).ok()?;
+        factory.EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_MINIMUM_POWER).ok()
+    }
+}
+
+/// The adapter of the main display, which always starts at the origin.
+fn main_adapter() -> Option<IDXGIAdapter> {
+    unsafe {
+        let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
+        let is_main = |output: IDXGIOutput| {
+            output.GetDesc().is_ok_and(|d| {
+                let area = d.DesktopCoordinates;
+                d.AttachedToDesktop.as_bool() && (area.left, area.top) == (0, 0)
+            })
+        };
+        (0..)
+            .map_while(|i| factory.EnumAdapters(i).ok())
+            .find(|adapter| (0..).map_while(|i| adapter.EnumOutputs(i).ok()).any(is_main))
     }
 }
 
@@ -393,7 +425,7 @@ impl Scene<'_> {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 struct Constants {
     origin: [f32; 2],
     region: [f32; 2],
@@ -426,6 +458,8 @@ pub struct Renderer {
     over: ID3D11BlendState,
     rasterizer: ID3D11RasterizerState,
     accumulation: Option<Target>,
+    /// What the buffer of the constants holds. Several passes share the same values.
+    uploaded: Cell<Constants>,
 }
 
 impl Renderer {
@@ -534,6 +568,7 @@ impl Renderer {
                 over: blend(D3D11_BLEND_INV_SRC_ALPHA)?,
                 rasterizer: rasterizer.expect("set on success"),
                 accumulation: None,
+                uploaded: Cell::default(),
             })
         }
     }
@@ -602,7 +637,7 @@ impl Renderer {
             self.draw_shapes(c, scene.under, &constants)?;
             if has_blur {
                 let accumulation = self.accumulation.as_ref().expect("created above");
-                upload(c, &self.constants, std::slice::from_ref(&constants))?;
+                self.set_constants(c, &constants)?;
                 c.IASetInputLayout(None);
                 c.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
                 c.VSSetShader(&self.resolve_vs, None);
@@ -611,7 +646,7 @@ impl Renderer {
                 c.Draw(3, 0);
             }
             if let Some(ribbon) = scene.ribbon {
-                upload(c, &self.constants, std::slice::from_ref(&constants))?;
+                self.set_constants(c, &constants)?;
                 upload(c, &self.ribbon, std::slice::from_ref(ribbon))?;
                 c.PSSetConstantBuffers(1, Some(&[Some(self.ribbon.clone())]));
                 c.IASetInputLayout(None);
@@ -643,6 +678,14 @@ impl Renderer {
         Ok(())
     }
 
+    unsafe fn set_constants(&self, c: &ID3D11DeviceContext1, constants: &Constants) -> Result<()> {
+        if self.uploaded.get() != *constants {
+            upload(c, &self.constants, std::slice::from_ref(constants))?;
+            self.uploaded.set(*constants);
+        }
+        Ok(())
+    }
+
     unsafe fn draw_stamps(
         &self,
         c: &ID3D11DeviceContext1,
@@ -656,7 +699,7 @@ impl Renderer {
         let stamps = &stamps[..stamps.len().min(MAX_STAMPS)];
         constants.sprite_size = [sprite.size.0, sprite.size.1];
         constants.hotspot = [sprite.hotspot.0, sprite.hotspot.1];
-        upload(c, &self.constants, std::slice::from_ref(constants))?;
+        self.set_constants(c, constants)?;
         upload(c, &self.stamps, stamps)?;
         c.VSSetShader(&self.stamp_vs, None);
         c.PSSetShader(&self.stamp_ps, None);
@@ -676,7 +719,7 @@ impl Renderer {
             return Ok(());
         }
         let shapes = &shapes[..shapes.len().min(MAX_SHAPES)];
-        upload(c, &self.constants, std::slice::from_ref(constants))?;
+        self.set_constants(c, constants)?;
         upload(c, &self.shapes, shapes)?;
         c.VSSetShader(&self.shape_vs, None);
         c.PSSetShader(&self.shape_ps, None);

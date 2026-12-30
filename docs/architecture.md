@@ -30,7 +30,7 @@ glint-core       rules without Windows: configuration, formats, designs, motion
 
 - **Main**: hidden window for the tray icon, the shortcut and system messages. Decides which profile applies and whether effects are paused, and publishes that as one immutable state.
 - **Pointer**: owns the overlay. Sleeps until raw input, a caret event or a new state arrives, then draws one frame per compositor tick until nothing moves. Raw input is only registered while the thread sleeps or click animations need it, because each frame reads the position anyway.
-- **Caret**: receives accessibility events of the foreground process. Its COM calls can block on a hanging application, which is why it is separate from drawing.
+- **Caret**: receives accessibility events of the foreground process. Its COM calls can block on a hanging application, which is why it is separate from drawing. It sleeps while a game is in the foreground.
 
 ## One frame
 
@@ -45,7 +45,9 @@ The blur is an integral over the path, so its density does not depend on the fra
 
 **Rust with the Windows API.** Small static programs without a runtime, and memory safety for a process that runs all day and reads foreign files. Direct dependencies are the Windows bindings, `serde` for the configuration and `miniz_oxide` for archives and the installer. HTTPS and checksums come from Windows.
 
-**Direct3D 11 with DirectComposition.** A measured comparison came before the choice. A layered window drawn by the CPU needs even less memory, but its cost grows with resolution, scaling and trail length. On the most economical GPU of a system the Direct3D route needs about 11 MB and stays cheap in every situation. A full screen swap chain was rejected because it costs memory for every pixel of every display.
+**Direct3D 11 with DirectComposition.** A measured comparison came before the choice. A layered window drawn by the CPU needs even less memory, but its cost grows with resolution, scaling and trail length. The Direct3D route needs about 11 MB and stays cheap in every situation. A full screen swap chain was rejected because it costs memory for every pixel of every display.
+
+**The GPU of the main display draws.** Any other one, even a more economical one, needs a copy of each picture for the display, and the GPU of the display is awake anyway. If another one takes over, for example at a docking station, Glint follows. After five minutes of rest it lets go of the GPU, because some drivers keep a thread busy. The window stays, and the next movement opens the GPU again. The settings window keeps the most economical one.
 
 **The native cursor remains.** Hiding it and drawing an own pointer would add at least one frame of latency and would leave people without a pointer after a failure. The blur sits behind the native cursor, where a frame of delay is not visible. The shake effect enlarges the native cursor itself for the same reason.
 

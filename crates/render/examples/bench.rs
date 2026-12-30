@@ -1,5 +1,5 @@
 //! Measures the cost of one frame on the CPU and the GPU for reproducible pointer paths.
-//! Run with `cargo run --release -p glint-render --example bench [-- software]`.
+//! Run with `cargo run --release -p glint-render --example bench [-- software|economical]`.
 
 use glint_core::config::{Antialiasing, Motion};
 use glint_core::designs::DESIGNS;
@@ -13,8 +13,12 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 const FRAMES: usize = 2000;
 
 fn main() -> windows::core::Result<()> {
-    let software = std::env::args().any(|a| a == "software");
-    let gpu = Gpu::new(if software { Adapter::Software } else { Adapter::Economical })?;
+    let adapter = match std::env::args().nth(1).as_deref() {
+        Some("software") => Adapter::Software,
+        Some("economical") => Adapter::Economical,
+        _ => Adapter::Display,
+    };
+    let gpu = Gpu::new(adapter)?;
     println!("{}\n", gpu.adapter_name());
     let mut renderer = Renderer::new(&gpu)?;
     let default = Motion::default();

@@ -117,6 +117,7 @@ pub fn run(background: bool) -> Result<()> {
             paused: true,
             economical: false,
             elevated: false,
+            game: false,
             cursors: 0,
         };
         let shared = Shared::new(state)?;
@@ -224,6 +225,7 @@ impl Engine {
             paused: self.paused_by_user || automatic,
             economical: should_save_power(general.power_saving),
             elevated: self.foreground.elevated && !self.elevated,
+            game: self.foreground.screen.game,
             cursors: self.generation,
             general,
         });

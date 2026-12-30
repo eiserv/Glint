@@ -36,6 +36,7 @@ The position of the caret has to come from the application.
 | Chromium and Electron: Chrome, Edge, VS Code, many chat applications | Yes |
 | Applications that only offer UI Automation, such as Windows Terminal | With "Extended app support" |
 | Applications that draw their own caret and tell nobody | No. There is no animation and no side effect. |
+| Full screen games | No. They draw their own caret, so Glint does not ask them. |
 
 Extended support is off by default. Asking through UI Automation makes some browsers and editors build additional accessibility data, which costs them memory and time.
 
