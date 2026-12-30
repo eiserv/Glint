@@ -26,15 +26,21 @@ struct Layer {
     visible: bool,
 }
 
-pub struct Overlay {
-    pub window: HWND,
-    pub gpu: Gpu,
+/// Everything that belongs to the GPU.
+struct Canvas {
+    gpu: Gpu,
     renderer: Renderer,
     composition: IDCompositionDevice,
     _target: IDCompositionTarget,
     layers: [Layer; 2],
     /// The texture DirectComposition handed out last, which is nearly always the next one as well.
     view: Option<(ID3D11Texture2D, ID3D11RenderTargetView)>,
+}
+
+pub struct Overlay {
+    pub window: HWND,
+    /// Missing after a long rest. The window stays, because every change of it affects the pointer.
+    canvas: Option<Canvas>,
     screen: RECT,
     shown: bool,
     dirty: bool,
@@ -48,9 +54,9 @@ pub enum LayerId {
     Pointer = 1,
 }
 
-impl Overlay {
-    pub fn new(window: HWND) -> Result<Self> {
-        let gpu = Gpu::new(Adapter::Economical)?;
+impl Canvas {
+    fn new(window: HWND) -> Result<Self> {
+        let gpu = Gpu::new(Adapter::Display)?;
         let renderer = Renderer::new(&gpu)?;
         unsafe {
             let composition: IDCompositionDevice =
@@ -65,22 +71,50 @@ impl Overlay {
             let caret = layer(None)?;
             let pointer = layer(Some(&caret.visual))?;
             target.SetRoot(&root)?;
-            let mut overlay = Self {
-                window,
-                gpu,
-                renderer,
-                composition,
-                _target: target,
-                layers: [caret, pointer],
-                view: None,
-                screen: RECT::default(),
-                shown: false,
-                dirty: false,
-                appeared: false,
-            };
-            overlay.fit_screen();
-            Ok(overlay)
+            Ok(Self { gpu, renderer, composition, _target: target, layers: [caret, pointer], view: None })
         }
+    }
+}
+
+impl Overlay {
+    pub fn new(window: HWND) -> Result<Self> {
+        let mut overlay = Self {
+            window,
+            canvas: Some(Canvas::new(window)?),
+            screen: RECT::default(),
+            shown: false,
+            dirty: false,
+            appeared: false,
+        };
+        overlay.fit_screen();
+        Ok(overlay)
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.canvas.is_some()
+    }
+
+    /// Lets go of the GPU. Some drivers keep a thread busy as long as anyone uses them.
+    pub fn close(&mut self) {
+        self.canvas = None;
+        self.dirty = false;
+    }
+
+    /// The GPU, which takes a fifth of a second to open again after a long rest.
+    pub fn gpu(&mut self) -> Result<&Gpu> {
+        Ok(&self.canvas()?.gpu)
+    }
+
+    fn canvas(&mut self) -> Result<&mut Canvas> {
+        if self.canvas.is_none() {
+            self.canvas = Some(Canvas::new(self.window)?);
+        }
+        Ok(self.canvas.as_mut().expect("set above"))
+    }
+
+    /// Whether another GPU should draw by now.
+    pub fn is_misplaced(&self) -> bool {
+        self.canvas.as_ref().is_some_and(|c| c.gpu.is_misplaced())
     }
 
     /// Covers the current arrangement of displays.
@@ -153,7 +187,10 @@ impl Overlay {
         if bounds.is_empty() {
             return self.hide(id);
         }
-        let layer = &mut self.layers[id as usize];
+        let (left, top) = (screen.left, screen.top);
+        let Canvas { gpu, renderer, composition, layers, view, .. } = self.canvas()?;
+        let layer = &mut layers[id as usize];
+        let mut appeared = false;
         let fits =
             layer.surface.as_ref().is_some_and(|s| s.width >= bounds.width() && s.height >= bounds.height());
         unsafe {
@@ -161,7 +198,7 @@ impl Overlay {
                 let old = layer.surface.take().map_or((0, 0), |s| (s.width, s.height));
                 let width = bounds.width().max(old.0).next_multiple_of(128);
                 let height = bounds.height().max(old.1).next_multiple_of(128);
-                let surface = self.composition.CreateSurface(
+                let surface = composition.CreateSurface(
                     width,
                     height,
                     DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -175,30 +212,31 @@ impl Overlay {
             let size = (surface.width, surface.height);
             let mut offset = POINT::default();
             let texture: ID3D11Texture2D = surface.surface.BeginDraw(None, &mut offset)?;
-            let drawn = view_of(&self.gpu, &mut self.view, texture).and_then(|view| {
-                self.renderer.render(&self.gpu, view, (offset.x, offset.y), size, bounds, scene)
-            });
+            let drawn = view_of(gpu, view, texture)
+                .and_then(|view| renderer.render(gpu, view, (offset.x, offset.y), size, bounds, scene));
             surface.surface.EndDraw()?;
             drawn?;
             // A fast movement leaves a large surface behind. Without the clip the compositor would blend
             // all of it, and everything below, for every small step that follows.
             let (right, bottom) = (bounds.width() as f32, bounds.height() as f32);
             layer.visual.SetClip2(&D2D_RECT_F { left: 0.0, top: 0.0, right, bottom })?;
-            layer.visual.SetOffsetX2((bounds.left - self.screen.left) as f32)?;
-            layer.visual.SetOffsetY2((bounds.top - self.screen.top) as f32)?;
+            layer.visual.SetOffsetX2((bounds.left - left) as f32)?;
+            layer.visual.SetOffsetY2((bounds.top - top) as f32)?;
             if !layer.visible {
                 layer.visual.SetContent(&surface.surface)?;
                 layer.visible = true;
                 // The caret belongs to the foreground window, which has just been taken care of.
-                self.appeared |= id == LayerId::Pointer;
+                appeared = id == LayerId::Pointer;
             }
         }
+        self.appeared |= appeared;
         self.dirty = true;
         Ok(())
     }
 
     pub fn hide(&mut self, id: LayerId) -> Result<()> {
-        let layer = &mut self.layers[id as usize];
+        let Some(canvas) = &mut self.canvas else { return Ok(()) };
+        let layer = &mut canvas.layers[id as usize];
         if layer.visible {
             unsafe { layer.visual.SetContent(None)? };
             layer.visible = false;
@@ -209,9 +247,9 @@ impl Overlay {
 
     /// Makes everything drawn since the last call visible at once.
     pub fn commit(&mut self) -> Result<()> {
-        if self.dirty {
+        if let Some(canvas) = self.canvas.as_ref().filter(|_| self.dirty) {
             self.dirty = false;
-            unsafe { self.composition.Commit()? };
+            unsafe { canvas.composition.Commit()? };
             if std::mem::take(&mut self.appeared) {
                 self.raise();
             }
@@ -224,10 +262,12 @@ impl Overlay {
         self.hide(LayerId::Caret)?;
         self.hide(LayerId::Pointer)?;
         self.commit()?;
-        self.layers.iter_mut().for_each(|l| l.surface = None);
-        self.view = None;
-        self.renderer.release_targets();
-        self.gpu.trim();
+        if let Some(canvas) = &mut self.canvas {
+            canvas.layers.iter_mut().for_each(|l| l.surface = None);
+            canvas.view = None;
+            canvas.renderer.release_targets();
+            canvas.gpu.trim();
+        }
         Ok(())
     }
 

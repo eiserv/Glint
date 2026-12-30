@@ -112,6 +112,11 @@ impl PointerEffects {
         self.finding.is_some()
     }
 
+    /// Whether there is something to show around a resting pointer.
+    pub fn is_announcing(&self) -> bool {
+        self.finding.is_some() || !self.clicks.is_empty()
+    }
+
     pub fn speed(&self, now: f64) -> f32 {
         self.trail.speed(now)
     }

@@ -26,6 +26,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// How long the overlay keeps its memory after the last frame.
 const SLEEP_AFTER: Duration = Duration::from_secs(3);
+/// How long the overlay keeps the GPU open. Opening it costs as much as minutes of its driver at rest.
+const CLOSE_AFTER: Duration = Duration::from_secs(5 * 60);
 /// How often pointer changes are looked up where Windows does not report them.
 const POLL_ELEVATED: u32 = 40;
 const POLL_HIDDEN: u32 = 250;
@@ -78,6 +80,7 @@ struct Pointer {
     /// Mouse input arrived since the last wait.
     reported: bool,
     display: Option<Display>,
+    displays_changed: bool,
     position: POINT,
     visible: bool,
     cursor: isize,
@@ -111,6 +114,7 @@ impl Pointer {
             listening: false,
             reported: false,
             display: None,
+            displays_changed: false,
             position: POINT::default(),
             visible: false,
             cursor: 0,
@@ -139,6 +143,9 @@ impl Pointer {
                 self.overlay.set_shown(false);
                 return self.overlay.sleep();
             }
+            if std::mem::take(&mut self.displays_changed) && self.overlay.is_misplaced() {
+                self.close();
+            }
             self.update_state();
             if self.frame()? {
                 idle_since = None;
@@ -163,17 +170,25 @@ impl Pointer {
                 self.overlay.sleep()?;
                 asleep = true;
             }
-            let timeout = if !wanted {
+            if asleep && since.elapsed() >= CLOSE_AFTER {
+                self.close();
+            }
+            let rest = if !asleep {
+                SLEEP_AFTER.as_millis() as u32
+            } else if self.overlay.is_open() {
+                CLOSE_AFTER.saturating_sub(since.elapsed()).as_millis() as u32 + 1
+            } else {
                 INFINITE
+            };
+            let timeout = if !wanted {
+                rest
             } else if pause || hidden && self.state.profile.effects.glow {
                 // The glow belongs to a resting pointer as well, which nobody announces.
                 POLL_HIDDEN
             } else if self.state.elevated {
                 POLL_ELEVATED
-            } else if !asleep {
-                SLEEP_AFTER.as_millis() as u32
             } else {
-                INFINITE
+                rest
             };
             unsafe {
                 MsgWaitForMultipleObjectsEx(
@@ -184,6 +199,13 @@ impl Pointer {
                 );
             }
         }
+    }
+
+    /// Lets go of the GPU with everything that was created for it.
+    fn close(&mut self) {
+        self.sprite = None;
+        self.cursor = 0;
+        self.overlay.close();
     }
 
     /// Whether any enabled effect depends on the pointer at all.
@@ -219,6 +241,7 @@ impl Pointer {
                 match message.message {
                     WM_DISPLAYCHANGE | WM_DPICHANGED => {
                         self.display = None;
+                        self.displays_changed = true;
                         self.overlay.fit_screen();
                     }
                     _ => {}
@@ -313,6 +336,18 @@ impl Pointer {
         }
         let moved = info.ptScreenPos != self.position;
         self.position = info.ptScreenPos;
+        if !self.overlay.is_open() {
+            let announced = self.effects.is_announcing();
+            if !moved && !announced {
+                return Ok(caret);
+            }
+            self.overlay.gpu()?;
+            if !announced {
+                // The way the pointer made in the meantime would look like a single jump.
+                self.effects.reset();
+            }
+            return Ok(true);
+        }
         self.follow(info.hCursor, moved);
         let pointer = self.pointer_frame(now, dt)?;
         self.overlay.commit()?;
@@ -341,11 +376,9 @@ impl Pointer {
             self.cursor = cursor.0 as isize;
             self.role = self.roles.role(cursor);
             // A cursor that cannot be read keeps the previous image rather than none.
-            if let Some(sprite) =
-                cursors::capture(cursor, 0).and_then(|c| Sprite::new(&self.overlay.gpu, &c).ok())
-            {
-                self.sprite = Some(sprite);
-            }
+            let image = cursors::capture(cursor, 0);
+            let sprite = image.zip(self.overlay.gpu().ok()).and_then(|(c, gpu)| Sprite::new(gpu, &c).ok());
+            self.sprite = sprite.or(self.sprite.take());
         }
     }
 
@@ -374,6 +407,10 @@ impl Pointer {
     /// the screen, and the large one moves without any delay.
     fn resize_cursor(&mut self) {
         let growth = self.effects.growth();
+        if growth == 0.0 && self.enlarged.is_none() {
+            // This runs for every frame, and the size below comes from the registry.
+            return;
+        }
         let profile = &self.state.profile;
         let scale = self.display.map_or(1.0, |d| d.scale());
         let normal = cursors::base_size() as f32 * profile.size * scale;

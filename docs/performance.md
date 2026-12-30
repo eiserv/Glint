@@ -65,6 +65,26 @@ The engine on a GitHub runner with `drive`. It has no GPU, so drawing is part of
 - **Slow movement**: below 60 px/s the blur is invisible, and nothing is drawn any more.
 - **Rest**: no timers are left. The test `rest` fails when any thread of the engine uses a single cycle in three quiet seconds.
 
+### The right graphics card
+
+30 December 2026, in Two Point Hospital on the same computer. The display of the game hangs on a GeForce RTX 5070, the second one on the integrated graphics, which Glint used to draw on. Three rounds of eleven seconds in turn, while someone played. Movement differs between the rounds, so these are ranges.
+
+| | Before | After |
+| --- | --- | --- |
+| Drawing thread, cycles per frame | 916,000 to 1,220,000 | 702,000 to 794,000 |
+| Caret thread, million cycles per second | 25 to 33 | 0 |
+| GPU, Glint | 1.9 to 5.4% of the integrated one | 0.3 to 0.8% of the GeForce |
+| GPU, compositor | 0.9 to 1.9% of the GeForce and 0.7 to 1.4% of the integrated one | 0.8 to 1.8% of the GeForce |
+| Private working set in motion | 18.6 MB | 11.6 MB |
+| Committed | 33 MB | 55 MB |
+| Private working set after five minutes of rest | 16.5 MB | 3.8 MB, 9 MB committed |
+
+- **Graphics card**: pictures drawn on another one than that of the display have to be copied over for each frame. The driver of the GeForce commits more memory, most of which is never touched.
+- **Registry**: the size of the cursors was read for each frame, even with the shake effect turned off. This was 130,000 cycles.
+- **Text cursor**: with "Extended app support" a moving mouse was enough to ask the application for its caret 30 times per second. Now that takes a key or a click, and games are left alone.
+- **Long rest**: the driver of the GeForce wakes up a thread of its own, about 1.7 million cycles per second, as long as a program uses it. Opening it costs 500 million cycles and 0.2 seconds, so Glint lets go after five minutes.
+- **What remains**: more than half of a frame is the commit that hands new pixels to the compositor. A composition swap chain costs the same.
+
 ### Flicker while typing
 
 `cargo run --release -p glint --example typing`
@@ -74,4 +94,4 @@ Text fields hide the pointer during typing. With and without Glint its visibilit
 ## Not measured
 
 - The latency between a movement and the visible blur. That needs a high-speed camera. The native pointer is unaffected because the compositor draws it independently of Glint.
-- Other GPUs, scaling above 100% on the desktop, Windows 10 and battery use.
+- Notebooks with two GPUs, scaling above 100% on the desktop, Windows 10 and battery use.
