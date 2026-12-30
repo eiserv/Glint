@@ -12,7 +12,7 @@ Glint supports Windows 10 version 1809 and later on x64. It is developed on Wind
 | Start menu, taskbar flyouts, notifications | Windows places them above all normal windows. The blur is covered there, the cursor design still applies. |
 | Sign-in screen, lock screen and administrator prompts | Windows shows them on a separate desktop that no application can draw on. |
 | Applications running as administrator | Windows does not report their mouse input to normal programs. Unless Glint runs as administrator too, it checks the position 25 times per second there until it moves, so the blur can start slightly later. Click animations do not work. |
-| Games played with the pointer, such as strategy and building games | Effects stay. A game counts as one if it uses exclusive full screen, or covers the display and confines or hides the pointer. |
+| Games played with the pointer, such as strategy and building games | Effects stay. Exclusive full screen is always a game. A window that covers the display is one if it belongs to a known game engine, lies in a folder such as `steamapps` or `Epic Games`, hides the pointer, or has ever confined it. |
 | Games that hide the pointer to look around | Effects pause after two to four seconds, so a short turn of the camera changes nothing, and return within two seconds after the pointer is back. |
 | Games that draw their own pointer | No effects, because Windows only knows a hidden pointer. |
 | Real exclusive full screen | Windows shows no other window above it, so effects are invisible. That is rare since Windows 10, which turns it into borderless full screen unless the full screen optimizations of a game are off. |

@@ -780,7 +780,7 @@ impl App {
         }
         c |= ui.toggle(
             "In other full screen applications",
-            "Includes videos and presentations. A full screen game that neither confines nor hides the pointer counts as well, add it under Profiles to keep its effects.",
+            "Includes videos and presentations. If a game is not recognized, add it under Profiles to keep its effects.",
             &mut g.pause_in_fullscreen,
         );
         c |= ui.toggle(

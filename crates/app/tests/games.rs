@@ -6,7 +6,7 @@
 use glint_platform::ipc;
 use std::process::Command;
 use std::time::{Duration, Instant};
-use windows::core::w;
+use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -14,12 +14,12 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
     DefWindowProcW(window, message, w, l)
 }
 
-/// A full screen window that confines the pointer, as strategy games do to scroll at the edges.
-unsafe fn game() -> HWND {
+/// A full screen window with the class of a game engine or an unknown one.
+unsafe fn game(class: PCWSTR) -> HWND {
     let class = WNDCLASSW {
         lpfnWndProc: Some(procedure),
         hCursor: LoadCursorW(None, IDC_ARROW).unwrap(),
-        lpszClassName: w!("Glint.Game"),
+        lpszClassName: class,
         ..Default::default()
     };
     RegisterClassW(&class);
@@ -45,24 +45,34 @@ unsafe fn game() -> HWND {
     window
 }
 
+/// Keeps the pointer on the display, as strategy games do to scroll at the edges.
+unsafe fn confine() {
+    let area = RECT {
+        left: 0,
+        top: 0,
+        right: GetSystemMetrics(SM_CXSCREEN) - 1,
+        bottom: GetSystemMetrics(SM_CYSCREEN),
+    };
+    let _ = ClipCursor(Some(&area));
+}
+
+unsafe fn overlay_is_shown() -> bool {
+    let mut message = MSG::default();
+    while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+        DispatchMessageW(&message);
+    }
+    FindWindowW(w!("Glint.Overlay"), None).is_ok_and(|o| IsWindowVisible(o).as_bool())
+}
+
 /// Runs the game until the overlay is shown or gone. Returns the seconds this took.
-unsafe fn overlay_becomes(shown: bool) -> f32 {
+unsafe fn overlay_becomes(shown: bool, confined: bool) -> f32 {
     let start = Instant::now();
     loop {
-        let mut message = MSG::default();
-        while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
-            DispatchMessageW(&message);
+        if confined {
+            // Windows drops the limits whenever another window becomes active.
+            confine();
         }
-        // Windows drops the limits whenever another window becomes active.
-        let area = RECT {
-            left: 0,
-            top: 0,
-            right: GetSystemMetrics(SM_CXSCREEN) - 1,
-            bottom: GetSystemMetrics(SM_CYSCREEN),
-        };
-        let _ = ClipCursor(Some(&area));
-        let overlay = FindWindowW(w!("Glint.Overlay"), None);
-        if overlay.is_ok_and(|o| IsWindowVisible(o).as_bool() == shown) {
+        if overlay_is_shown() == shown {
             return start.elapsed().as_secs_f32();
         }
         assert!(start.elapsed() < Duration::from_secs(12), "timed out waiting for shown = {shown}");
@@ -79,19 +89,34 @@ fn effects_follow_the_pointer_of_a_game() {
     let config = r#"{"general":{"respect_reduced_motion":false,"pause_in_fullscreen":true}}"#;
     std::fs::write(home.join("config.json"), config).unwrap();
     unsafe {
-        let window = game();
+        let window = game(w!("Glint.Game"));
         let mut engine = Command::new(env!("CARGO_BIN_EXE_glint"))
             .arg("--background")
             .env("GLINT_HOME", &home)
             .spawn()
             .expect("the engine starts");
-        overlay_becomes(true);
+        overlay_becomes(true, true);
         ShowCursor(false);
         // Turning the camera hides the pointer for a moment, which must not switch anything.
-        assert!(overlay_becomes(false) > 1.0, "a short absence of the pointer already pauses");
+        assert!(overlay_becomes(false, true) > 1.0, "a short absence of the pointer already pauses");
         ShowCursor(true);
-        overlay_becomes(true);
+        overlay_becomes(true, true);
+
+        // Any other window that appears removes the limits, and some games do not set them again.
         let _ = ClipCursor(None);
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(5) {
+            assert!(overlay_is_shown(), "a known game pauses without its limits");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // An unknown program that covers the screen is a video or a presentation.
+        let video = game(w!("Glint.Video"));
+        overlay_becomes(false, false);
+        let _ = DestroyWindow(video);
+        // The class alone gives away a game that never sets any limits.
+        let unity = game(w!("UnityWndClass"));
+        overlay_becomes(true, false);
+        let _ = DestroyWindow(unity);
         assert!(ipc::post(ipc::QUIT));
         assert!(engine.wait().unwrap().success());
         let _ = DestroyWindow(window);

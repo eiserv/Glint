@@ -55,7 +55,7 @@ Run from the repository root on Windows. Requires Rust (stable) and the Visual S
 | When keep awake acts, and its safe click | `crates/core/src/awake.rs`, `crates/app/src/awake.rs` |
 | Finding the caret of other applications | `crates/app/src/caret.rs` |
 | Restoring cursors after a crash | `crates/app/src/guard.rs` |
-| Game, full screen, elevation and power detection | `crates/app/src/environment.rs`, the decision to pause in `General::pauses` of `config.rs` |
+| Game, full screen, elevation and power detection | `crates/app/src/environment.rs`, window classes and folders of games in `crates/core/src/games.rs`, the decision to pause in `General::pauses` of `config.rs` |
 | UI toolkit, pages, live preview | `crates/settings/src/ui.rs`, `pages.rs`, `preview.rs` |
 | Installer and uninstaller | `crates/setup/src/main.rs` |
 | Updates from GitHub | `crates/setup/src/update.rs`, started by `search_update` in `crates/app/src/engine.rs` |
