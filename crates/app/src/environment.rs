@@ -1,7 +1,9 @@
 //! Observations about the foreground application, displays and power.
 
 use glint_core::config::{PowerSaving, Screen};
+use glint_core::games;
 use glint_platform::from_wide;
+use std::sync::atomic::{AtomicIsize, Ordering};
 use windows::core::PWSTR;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -11,6 +13,9 @@ use windows::Win32::System::Threading::*;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
 use windows::Win32::UI::WindowsAndMessaging::*;
+
+/// The last window that behaved like only a game does.
+static PROVEN_GAME: AtomicIsize = AtomicIsize::new(0);
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Foreground {
@@ -30,12 +35,22 @@ impl Foreground {
             }
             let mut pid = 0;
             GetWindowThreadProcessId(window, Some(&mut pid));
-            (result.exe, result.elevated) = process_info(pid);
-            let fullscreen = is_fullscreen(window);
+            let (path, elevated) = process_info(pid);
+            result.exe = path.rsplit('\\').next().unwrap_or("").to_lowercase();
+            result.elevated = elevated;
+            let class = class_name(window);
+            let fullscreen = is_fullscreen(window, &class);
             let exclusive = SHQueryUserNotificationState().is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN);
-            // Borderless games hide or confine the pointer, videos and presentations do not.
             let hidden = !pointer_visible();
-            let game = exclusive || fullscreen && (hidden || pointer_confined());
+            // Videos hide the pointer, but they never confine it. Windows drops the limits of a game
+            // with every other window that appears, so having seen them once is enough.
+            if exclusive || fullscreen && pointer_confined() {
+                PROVEN_GAME.store(window.0 as isize, Ordering::Relaxed);
+            }
+            let known = || {
+                PROVEN_GAME.load(Ordering::Relaxed) == window.0 as isize || games::is_likely(&path, &class)
+            };
+            let game = exclusive || fullscreen && (hidden || known());
             result.screen = Screen { fullscreen, game, pointer_hidden: game && hidden };
             result
         }
@@ -53,6 +68,7 @@ pub fn is_elevated() -> bool {
     unsafe { process_info(GetCurrentProcessId()).1 }
 }
 
+/// The path of the program and whether it runs elevated.
 unsafe fn process_info(pid: u32) -> (String, bool) {
     let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
         // Processes that refuse even this are protected or belong to the system.
@@ -76,13 +92,17 @@ unsafe fn process_info(pid: u32) -> (String, bool) {
         let _ = CloseHandle(token);
     }
     let _ = CloseHandle(process);
-    (path.rsplit('\\').next().unwrap_or("").to_lowercase(), elevated)
+    (path, elevated)
 }
 
-unsafe fn is_fullscreen(window: HWND) -> bool {
+unsafe fn class_name(window: HWND) -> String {
     let mut class = [0u16; 64];
     GetClassNameW(window, &mut class);
-    if matches!(from_wide(&class).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd") {
+    from_wide(&class)
+}
+
+unsafe fn is_fullscreen(window: HWND, class: &str) -> bool {
+    if matches!(class, "Progman" | "WorkerW" | "Shell_TrayWnd") {
         return false;
     }
     let mut rect = RECT::default();
